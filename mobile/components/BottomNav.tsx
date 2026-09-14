@@ -1,20 +1,22 @@
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
-import { useRouter, usePathname } from "expo-router";
-import { colors, typography } from "../theme/colors";
+import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { colors } from "../theme/colors";
 import { spacing, radii, elevation } from "../theme/spacing";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 
 const TABS = [
-  { key: "index", label: "Map", icon: "◎" },
-  { key: "watchlist", label: "Watchlist", icon: "☰" },
-  { key: "forecast", label: "Forecast", icon: "📈" },
+  { key: "index", label: "Map", icon: "map-outline" as const, activeIcon: "map" as const },
+  { key: "watchlist", label: "Watchlist", icon: "list-outline" as const, activeIcon: "list" as const },
+  { key: "forecast", label: "Forecast", icon: "stats-chart-outline" as const, activeIcon: "stats-chart" as const },
+  { key: "assistant", label: "Assistant", icon: "chatbubble-outline" as const, activeIcon: "chatbubble" as const },
 ] as const;
 
-export default function BottomNav({ state, navigation }: BottomTabBarProps) {
-  const router = useRouter();
-  const pathname = usePathname();
+const TAB_SIZE = 56;
+const ICON_SIZE = 22;
 
+export default function BottomNav({ state, navigation }: BottomTabBarProps) {
   const currentRoute = state.routes[state.index];
   const currentKey = currentRoute?.name ?? "index";
 
@@ -34,27 +36,19 @@ export default function BottomNav({ state, navigation }: BottomTabBarProps) {
                 }
               }}
             >
-              <Text style={[styles.tabIcon, isActive && styles.tabIconActive]}>
-                {tab.icon}
-              </Text>
+              <View style={[styles.iconCircle, isActive && styles.iconCircleActive]}>
+                <Ionicons
+                  name={isActive ? tab.activeIcon : tab.icon}
+                  size={ICON_SIZE}
+                  color={isActive ? colors.onPrimary : colors.textMuted}
+                />
+              </View>
               <Text style={[styles.tabLabel, isActive && styles.tabLabelActive]}>
                 {tab.label}
               </Text>
             </TouchableOpacity>
           );
         })}
-
-        <TouchableOpacity
-          style={styles.fab}
-          activeOpacity={0.8}
-          onPress={() => {
-            if (currentKey !== "assistant") {
-              navigation.navigate("assistant");
-            }
-          }}
-        >
-          <Text style={styles.fabIcon}>✦</Text>
-        </TouchableOpacity>
       </View>
     </View>
   );
@@ -76,47 +70,35 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: colors.surface,
     borderRadius: radii.full,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    gap: spacing.xs,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.xs,
     ...elevation.medium,
   },
   tabItem: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: spacing.xs,
+    paddingVertical: spacing.xxs,
     gap: 2,
   },
-  tabIcon: {
-    fontSize: 16,
-    color: colors.textMuted,
+  iconCircle: {
+    width: TAB_SIZE,
+    height: TAB_SIZE,
+    borderRadius: TAB_SIZE / 2,
+    justifyContent: "center",
+    alignItems: "center",
   },
-  tabIconActive: {
-    color: colors.primary,
+  iconCircleActive: {
+    backgroundColor: colors.primary,
   },
   tabLabel: {
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: "500",
     color: colors.textMuted,
+    marginTop: 1,
   },
   tabLabelActive: {
     color: colors.primary,
-    fontWeight: "700",
-  },
-  fab: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.primary,
-    justifyContent: "center",
-    alignItems: "center",
-    marginLeft: spacing.xs,
-    ...elevation.low,
-  },
-  fabIcon: {
-    fontSize: 18,
-    color: colors.onPrimary,
     fontWeight: "700",
   },
 });
