@@ -16,14 +16,15 @@ from pathlib import Path
 
 import pandas as pd
 
-from refresh import config, publish, state
+from refresh import refresh_core
+config = state = publish = refresh_core
 from tests._helpers import has
 
 REFRESH_DIR = config.REFRESH_DIR
 STATE_FILE = state.state_path()
 
 
-@unittest.skipUnless(has("refresh/config.py"), "refresh package missing")
+@unittest.skipUnless(has("refresh/refresh_core.py"), "refresh package missing")
 class TestConfig(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -66,11 +67,18 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(cfg.feature_mode, "future")
 
 
-@unittest.skipUnless(has("refresh/state.py"), "refresh package missing")
+@unittest.skipUnless(has("refresh/refresh_core.py"), "refresh package missing")
 class TestStateAndLock(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        # journal_path() is a module global that record() reads at call time;
+        # redirect it so these tests never append to the production journal.
+        self._journal_path = state.journal_path
+        state.journal_path = lambda: self.tmp / "journal.jsonl"
+
+    def tearDown(self):
+        state.journal_path = self._journal_path
 
     def test_state_atomic_roundtrip(self):
         s = state.RefreshState(self.tmp / "state.json")
@@ -92,10 +100,11 @@ class TestStateAndLock(unittest.TestCase):
 
     def test_journal_append(self):
         s = state.RefreshState(self.tmp / "state.json")
-        before = len(state.journal_path().read_text().splitlines() or [""])
+        jp = state.journal_path()
+        before = len(jp.read_text().splitlines()) if jp.exists() else 0
         s.record("fetch", ok=True, districts=5)
         s.record("forecast", ok=True, forecasted=100)
-        lines = state.journal_path().read_text().splitlines()
+        lines = jp.read_text().splitlines()
         self.assertEqual(len(lines), before + 2)
         self.assertEqual(json.loads(lines[-1])["kind"], "forecast")
         self.assertEqual(json.loads(lines[-2])["kind"], "fetch")
@@ -119,7 +128,7 @@ class TestStateAndLock(unittest.TestCase):
             state.REFRESH_DIR = REFRESH_DIR
 
 
-@unittest.skipUnless(has("refresh/publish.py"), "refresh package missing")
+@unittest.skipUnless(has("refresh/refresh_core.py"), "refresh package missing")
 class TestPublish(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

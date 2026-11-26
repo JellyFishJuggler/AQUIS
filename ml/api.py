@@ -6,8 +6,9 @@ Endpoints (all JSON):
     GET  /stations             slug list (recency-sorted; filter by district/q)
     GET  /stations/<slug>      rich per-station facts (same object as chat "facts")
     GET  /stations/<slug>/series  6-hourly GWL + driver series for relation charts
-    GET  /stations/<slug>/alerts  notification-ready zone (safe/alert/danger/
-                               unknown) + reasons + top drivers, no LLM call
+    GET  /stations/<slug>/alerts  notification-ready zone (safe/watch/
+                               watch (high)/alert/danger/unknown) + reasons
+                               + top drivers, no LLM call
     GET  /fleet/alerts         fleet-wide zones in one call (?zone=&district=&
                                sort=&limit=) for bell-icon / notification center
     GET  /districts            district list with water-scarcity status
@@ -18,20 +19,26 @@ Endpoints (all JSON):
     GET  /fleet/forecasts      full fleet forecast table (?district=&category=&
                                limit=) — map/table source
     GET  /fleet/scan           scan metadata: eligible/scanned, horizon,
-                               generated_at + status counts
+                               generated_at, status counts + active trajectory
+                               backend / degraded flag
     GET  /models               trained-model index: pooled + trajectory specs,
                                calibration, trained_at
     GET  /forecast/<slug>?days=N  trajectory trimmed to the first N days
                                (default 30, max 30; 4 points/day)
     GET  /forecast/<slug>      120-point 6-hourly trajectory (q05/q50/q95,
                                confidence_level, direction, evidence)
-    POST /assistant/chat       station-locked LLM answer (Ollama llama3.2:3b)
-                               (also GET with ?question=&station=&model= for browsers)
+     POST /assistant/chat       station-locked LLM answer (Ollama qwen2.5:3b)
+                                (also GET with ?question=&station=&model= for browsers)
+
+    Voice input needs no server endpoint: browsers transcribe in-page via the
+    free Web Speech API and
+    mobile apps via on-device STT — both POST the resulting text here.
 
 Run:  python ml/api.py            (default port 5000, override with PORT)
 
-The forecast endpoint is wired to ``_trajectory.trajectory_forecast`` — the
-genuine 120-step 6-hourly trajectory, NOT the scalar ``_model.forward_forecast``
+The forecast endpoint is routed by ``serving.core.active_trajectory_forecast``
+to ``serving.engines`` (GRU by default, XGB when requested) — the genuine
+120-step 6-hourly trajectory, NOT the scalar ``serving.core.forward_forecast``
 outlook. Mobile app clients expecting ``trajectory[].{time,gwl,q05,q50,q95,
 confidence_level,...}`` will get that exact shape.
 
@@ -53,15 +60,20 @@ import numpy as np
 import pandas as pd
 from flask import Flask, jsonify, request
 from flask_cors import CORS
-from flasgger import Swagger
 from werkzeug.exceptions import HTTPException
 
 _ROOT = Path(__file__).resolve().parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from _assistant import StationAssistant, get_df, ollama_status  # noqa: E402
-from _trajectory import trajectory_forecast  # noqa: E402
+from core.assistant import StationAssistant, get_df, ollama_status  # noqa: E402
+from core.thresholds import (  # noqa: E402 - category/zone single source of truth
+    ZONE_ORDER, worst_zone, zone_for_category,
+)
+from serving.core import (  # noqa: E402
+    active_trajectory_forecast, backend_status, traj_backend,
+)
+from serving import influence as _influence  # noqa: E402 - JSON-only, no torch
 
 VERSION = "3.4.0"
 
@@ -147,18 +159,20 @@ SERIES_LABELS = {
 SERIES_LIMIT_DEFAULT = 2000
 SERIES_LIMIT_MAX = 6000
 
+# Machine-readable 422 reasons for /forecast/<slug> (frontend can switch on
+# ``reason`` instead of parsing ``detail`` text).
+_FORECAST_422_HINTS = {
+    "no_data": "station has no rows in the aligned 6h table",
+    "no_observed_gwl": "station rows exist but every GWL reading is NaN (sensor gap)",
+    "no_feature_frame": "not enough usable history to build model features (needs recent GWL lags/rolling windows)",
+    "anchor_invalid": "latest reading failed spike/validity checks (NaN anchor)",
+    "artifacts_missing": "server-side model artifacts incomplete — redeploy or rerun the training pipeline",
+    "backend_unavailable": "the runtime trajectory backend failed to load (see /health) - refusing to silently serve a different model",
+    "unknown": "",
+}
+
 app = Flask(__name__)
 CORS(app)
-swagger = Swagger(app, template={
-    "swagger": "2.0",
-    "info": {
-        "title": "AQUIS ML API",
-        "description": "ML service for groundwater level forecasting and assistant",
-        "version": VERSION,
-    },
-    "basePath": "/",
-    "schemes": ["http"],
-})
 
 # Trailing slashes must never 404 (mobile clients / tunnels often append
 # them): /health/ == /health, /stations/<slug>/series/ == .../series.
@@ -168,12 +182,28 @@ app.url_map.strict_slashes = False
 _df: pd.DataFrame | None = None
 _slug_info: dict[str, dict] | None = None
 _coords_map: dict[str, dict] | None = None
+_data_mtime: int | None = None
+_TABLE_6H = _ROOT / "data" / "aligned" / "table_6h.parquet"
 
 
 def _data() -> pd.DataFrame:
-    global _df
-    if _df is None:
+    """Aligned table, reloaded when the refresh pipeline replaces it.
+
+    ``get_df`` re-reads on mtime change; this wrapper also drops the derived
+    per-slug and per-district caches, so ``/stations`` and ``/districts`` stop
+    reporting yesterday's ``last_ts`` without an API restart.
+    """
+    global _df, _slug_info, _fleet_cache, _district_cache, _data_mtime
+    try:
+        mtime = _TABLE_6H.stat().st_mtime_ns
+    except OSError:
+        mtime = None
+    if _df is None or mtime != _data_mtime:
         _df = get_df()
+        _data_mtime = mtime
+        _slug_info = None
+        _fleet_cache = None
+        _district_cache = None
     return _df
 
 
@@ -273,16 +303,32 @@ def _most_recent_station() -> str | None:
 _FLEET_CSV = _ROOT / "outputs" / "fleet_forecast.csv"
 _FLEET_SNAPSHOT = _ROOT / "outputs" / "fleet_forecast_snapshot.json"
 _fleet_cache: dict | None = None
+_fleet_mtime: int | None = None
+
+
+def _forward_backend() -> str:
+    """Runtime-selected pooled-30d backend (mirrors ``serving.core.forward_backend``
+    without importing streamlit). Defaults to ``dl`` like the registry."""
+    f = _ROOT / "data" / "refresh" / "runtime.json"
+    try:
+        v = json.loads(f.read_text()).get("forward_backend", "dl")
+    except (OSError, ValueError):
+        return "dl"
+    return str(v or "dl").lower()
 
 
 def _fleet() -> dict:
-    """Fleet scan artifacts (11_fleet.py): forecast table + generation stamp.
+    """Fleet scan artifacts (python -m pipelines.data fleet): forecast table + stamp.
 
     Cached in memory; the scan is regenerated by the batch pipeline, not per
     request. Returns {"df": DataFrame|None, "generated_at": str|None}.
     """
-    global _fleet_cache
-    if _fleet_cache is not None:
+    global _fleet_cache, _fleet_mtime
+    try:
+        mtime = _FLEET_CSV.stat().st_mtime_ns
+    except OSError:
+        mtime = None
+    if _fleet_cache is not None and mtime == _fleet_mtime:
         return _fleet_cache
     try:
         df = pd.read_csv(_FLEET_CSV)
@@ -295,6 +341,7 @@ def _fleet() -> dict:
     except Exception:  # noqa: BLE001 - stamp is decorative, never fatal
         pass
     _fleet_cache = {"df": df, "generated_at": gen}
+    _fleet_mtime = mtime
     return _fleet_cache
 
 
@@ -309,14 +356,14 @@ def _fleet_category(station: str) -> str | None:
     return str(rows.iloc[0]["category"])
 
 
-# Zone thresholds mirror the assistant's rule-based precautions
-# (_assistant._precautions): any "action" -> danger, any "watch" -> alert.
-ZONE_ORDER = ("danger", "alert", "unknown", "safe")
+# Zone tiers/order live in core/thresholds.py (shared with the fleet scan and the
+# category -> zone mapping) so the API cannot drift from the scanner.
 
 _FLEET_DISTRICT_CSV = _ROOT / "outputs" / "fleet_district.csv"
 _EVAL_DISTRICT_CSV = _ROOT / "outputs" / "eval_by_district.csv"
 _CORR_DISTRICT_CSV = _ROOT / "outputs" / "correlation_by_district.csv"
 _district_cache: dict | None = None
+_district_mtime: tuple | None = None
 
 
 def _districts_data() -> dict:
@@ -326,8 +373,10 @@ def _districts_data() -> dict:
     Returns {"fleet": DataFrame|None, "eval": DataFrame|None,
     "corr": DataFrame|None}.
     """
-    global _district_cache
-    if _district_cache is not None:
+    global _district_cache, _district_mtime
+    paths = (_FLEET_DISTRICT_CSV, _EVAL_DISTRICT_CSV, _CORR_DISTRICT_CSV)
+    mtime = tuple(p.stat().st_mtime_ns if p.exists() else None for p in paths)
+    if _district_cache is not None and mtime == _district_mtime:
         return _district_cache
 
     def _read(path):
@@ -341,6 +390,7 @@ def _districts_data() -> dict:
         "eval": _read(_EVAL_DISTRICT_CSV),
         "corr": _read(_CORR_DISTRICT_CSV),
     }
+    _district_mtime = mtime
     return _district_cache
 
 
@@ -388,20 +438,27 @@ def _unreliable_frac(district: str) -> float:
 
 
 def _zone_from_precautions(precautions: list[dict],
-                           fleet_category: str | None = None) -> str:
-    """safe / alert / danger / unknown from rule-based precaution levels.
+                           fleet_category: str | None = None,
+                           change_m: float | None = None) -> str:
+    """safe / alert / danger / watch / watch (high) / unknown for one station.
 
-    A fleet-scan 'unreliable' station (stale/NaN anchor) is 'unknown' — there
-    is no trustworthy signal to zone on.
+    The fleet scan sets the baseline zone from its category
+    (``core.thresholds.zone_for_category``: unreliable -> unknown, stable/recovering
+    -> safe, decline -> watch, decline (high) -> watch (high)). The per-station
+    precaution rules stay authoritative for danger/alert and can only escalate
+    relative to that baseline. A station missing from the scan keeps the
+    precaution-only behaviour.
     """
-    if fleet_category is not None and fleet_category != "stable":
-        return "unknown"
+    base, _ = (zone_for_category(fleet_category, change_m)
+               if fleet_category is not None else ("safe", ""))
     levels = {str(p.get("level", "")) for p in (precautions or [])}
     if "action" in levels:
-        return "danger"
-    if "watch" in levels:
-        return "alert"
-    return "safe"
+        precaution_zone = "danger"
+    elif "watch" in levels:
+        precaution_zone = "alert"
+    else:
+        precaution_zone = "safe"
+    return worst_zone(base, precaution_zone)
 
 
 # ---------------------------------------------------------------------------
@@ -444,7 +501,7 @@ def index():
             "fleet_scan": "GET /fleet/scan — scan metadata + tallies",
             "models": "GET /models — trained-model index (specs, no weights)",
             "forecast": "GET /forecast/<slug> — 120x6h q05/q50/q95 trajectory",
-            "assistant_chat": "GET|POST /assistant/chat — ?question=&station=&model= or JSON body",
+            "assistant_chat": "GET|POST /assistant/chat — ?question=&station=&model= or JSON body (voice clients send STT text here)",
         },
     })
 
@@ -459,14 +516,24 @@ def health():
         ollama = {"server": False, "error": "probe failed"}
     df = _data()
     last = pd.Timestamp(df["time"].max()) if "time" in df else None
+    try:
+        backend = backend_status()
+    except Exception as exc:  # noqa: BLE001 - status probe must never fail /health
+        backend = {"requested": traj_backend(), "backend": "dl", "degraded": True,
+                   "error": f"{type(exc).__name__}: {exc}"}
     return jsonify({
-        "status": "ok",
+        "status": "degraded" if backend["degraded"] else "ok",
         "service": "aquis-ml",
         "version": VERSION,
         "stations": int(df["Station"].nunique()),
         "dataset_last": last.isoformat() if last is not None else None,
         "ollama": ollama,
+        "voice": {"mode": "client-side STT (Web Speech / on-device) → POST text to /assistant/chat"},
         "forecast_model": "trajectory (120x6h q05/q50/q95)",
+        "forecast_backend": backend["backend"],
+        "forecast_backend_requested": backend["requested"],
+        "forecast_degraded": bool(backend["degraded"]),
+        "forecast_backend_error": backend.get("error"),
     })
 
 
@@ -592,6 +659,8 @@ def station_series(slug: str):
     })
 
 
+
+
 @app.get("/stations/<slug>/alerts")
 def station_alerts(slug: str):
     """Notification-ready zone for one station — no LLM call.
@@ -660,11 +729,13 @@ def station_alerts(slug: str):
 def fleet_alerts():
     """Fleet-wide zones in one call — bell-icon / notification-center source.
 
-    Zones here come from the latest published fleet scan (11_fleet.py), NOT
-    the per-station history rules: 'unreliable' scan rows (stale/NaN anchor)
-    -> unknown; 30-day model change <= -1.0 m -> danger; <= -0.5 m -> alert;
-    else safe. The per-station /alerts endpoint (full precaution rules) is
-    authoritative for detail; this one is the fast fleet overview.
+    Zones here come from the latest published fleet scan (pipelines.data fleet), NOT
+    the per-station history rules. The scan category maps 1:1 onto a zone
+    (core.thresholds.zone_for_category): 'unreliable' -> unknown, 'stable' /
+    'recovering' -> safe, 'decline' -> watch, 'decline (high)' -> watch (high);
+    a stale/NaN anchor is always unknown. The per-station /alerts endpoint
+    (full precaution rules) is authoritative for danger/alert detail; this one
+    is the fast fleet overview.
 
     Query params: ``zone`` (comma list, e.g. danger,alert), ``district``
     (exact, case-insensitive), ``sort`` (severity|change, default severity),
@@ -674,7 +745,7 @@ def fleet_alerts():
     df = fl["df"]
     if df is None or not len(df):
         return jsonify({"error": "fleet scan unavailable",
-                        "detail": "outputs/fleet_forecast.csv missing — run 11_fleet.py"}), 503
+                        "detail": "outputs/fleet_forecast.csv missing - run `python -m pipelines.data fleet`"}), 503
     raw_zones = (request.args.get("zone") or "").strip()
     zones = [z.strip().lower() for z in raw_zones.split(",") if z.strip()] or None
     if zones:
@@ -704,14 +775,7 @@ def fleet_alerts():
         chg = None if chg is None or (isinstance(chg, float) and np.isnan(chg)) else float(chg)
         cat = str(r.get("category", "stable"))
         anchor_ok = bool(r.get("anchor_valid", True)) if not pd.isna(r.get("anchor_valid", True)) else False
-        if cat != "stable" or not anchor_ok:
-            zone, reason = "unknown", f"insufficient reliable telemetry (scan: {cat})"
-        elif chg is not None and chg <= -1.0:
-            zone, reason = "danger", f"30-day model change {chg:+.2f} m (drop >= 1.0 m)"
-        elif chg is not None and chg <= -0.5:
-            zone, reason = "alert", f"30-day model change {chg:+.2f} m (drop >= 0.5 m)"
-        else:
-            zone, reason = "safe", "no scan-level warnings"
+        zone, reason = zone_for_category(cat, chg, anchor_ok=anchor_ok)
         if zones and zone not in zones:
             continue
         if district and str(r.get("district", "")).casefold() != district:
@@ -756,7 +820,7 @@ def list_districts():
     fdf = dd["fleet"]
     if fdf is None or not len(fdf):
         return jsonify({"error": "district scan unavailable",
-                        "detail": "outputs/fleet_district.csv missing — run 11_fleet.py"}), 503
+                        "detail": "outputs/fleet_district.csv missing - run `python -m pipelines.data fleet`"}), 503
     sort = (request.args.get("sort") or "scarcity").strip().lower()
     if sort not in ("scarcity", "name", "decline"):
         return jsonify({"error": "bad request",
@@ -768,7 +832,7 @@ def list_districts():
                         "detail": "`limit` must be an integer"}), 400
     limit = max(1, min(limit, 200))
 
-    from _assistant import _district_context
+    from core.assistant import _district_context
     table_districts = {str(d).casefold(): str(d)
                        for d in _data()["District"].astype(str).unique()}
     items = []
@@ -834,7 +898,7 @@ def district_detail(name: str):
         return jsonify({"error": "district not found",
                         "detail": f"unknown district: {name}",
                         "available": sorted(table_districts.values())}), 404
-    from _assistant import _district_context
+    from core.assistant import _district_context
     try:
         ctx = _district_context(canon)
     except Exception as e:  # noqa: BLE001 - JSON-safe for the API client
@@ -884,15 +948,8 @@ def district_detail(name: str):
             chg = r.get("change_30d_m")
             chg = None if chg is None or (isinstance(chg, float) and np.isnan(chg)) else float(chg)
             cat = str(r.get("category", "stable"))
-            ok = bool(r.get("anchor_valid", True)) if not pd.isna(r.get("anchor_valid", True)) else False
-            if cat != "stable" or not ok:
-                zone, reason = "unknown", f"insufficient reliable telemetry (scan: {cat})"
-            elif chg is not None and chg <= -1.0:
-                zone, reason = "danger", f"30-day model change {chg:+.2f} m (drop >= 1.0 m)"
-            elif chg is not None and chg <= -0.5:
-                zone, reason = "alert", f"30-day model change {chg:+.2f} m (drop >= 0.5 m)"
-            else:
-                zone, reason = "safe", "no scan-level warnings"
+            anchor_ok = bool(r.get("anchor_valid", True)) if not pd.isna(r.get("anchor_valid", True)) else False
+            zone, reason = zone_for_category(cat, chg, anchor_ok=anchor_ok)
             band = r.get("band_half_m")
             band = None if band is None or (isinstance(band, float) and np.isnan(band)) else float(band)
             stations.append({"slug": station_to_slug.get(st), "station": st,
@@ -950,7 +1007,7 @@ def fleet_recovery():
     df = fl["df"]
     if df is None or not len(df):
         return jsonify({"error": "fleet scan unavailable",
-                        "detail": "outputs/fleet_forecast.csv missing — run 11_fleet.py"}), 503
+                        "detail": "outputs/fleet_forecast.csv missing - run `python -m pipelines.data fleet`"}), 503
     district = (request.args.get("district") or "").strip().casefold()
     sort = (request.args.get("sort") or "recovery").strip().lower()
     if sort not in ("recovery", "decline"):
@@ -1000,7 +1057,7 @@ def fleet_forecasts():
     df = fl["df"]
     if df is None or not len(df):
         return jsonify({"error": "fleet scan unavailable",
-                        "detail": "outputs/fleet_forecast.csv missing — run 11_fleet.py"}), 503
+                        "detail": "outputs/fleet_forecast.csv missing - run `python -m pipelines.data fleet`"}), 503
     district = (request.args.get("district") or "").strip().casefold()
     category = (request.args.get("category") or "").strip().lower() or None
     if category and category not in ("stable", "unreliable"):
@@ -1070,6 +1127,15 @@ def fleet_scan():
         if "category" in df.columns:
             meta["n_stable"] = int((df["category"].astype(str) == "stable").sum())
             meta["n_unreliable"] = int((df["category"].astype(str) != "stable").sum())
+    try:
+        backend = backend_status()
+    except Exception as exc:  # noqa: BLE001 - scan metadata must still return
+        backend = {"requested": traj_backend(), "backend": "dl", "degraded": True,
+                   "error": f"{type(exc).__name__}: {exc}"}
+    meta["traj_backend"] = backend["backend"]
+    meta["traj_backend_requested"] = backend["requested"]
+    meta["degraded"] = bool(backend["degraded"])
+    meta["backend_error"] = backend.get("error")
     return jsonify(meta)
 
 
@@ -1082,7 +1148,9 @@ def list_models():
                         "detail": "models/*.json metadata missing"}), 503
     return jsonify({"models": [m for m in (info["pooled"], info["trajectory"]) if m],
                     "serving": {"forecast": "trajectory-v2",
-                                "benchmark_30d": "pooled-30d-xgb"}})
+                                "forecast_backend": traj_backend(),
+                                "benchmark_30d": "pooled-30d-xgb",
+                                "benchmark_backend": _forward_backend()}})
 
 
 @app.get("/forecast/<slug>")
@@ -1101,14 +1169,22 @@ def forecast(slug: str):
                         "detail": "`days` must be an integer"}), 400
     days = max(1, min(days, 30))
     try:
-        out = trajectory_forecast(info["station"])
+        out = active_trajectory_forecast(info["station"])
     except Exception as e:  # noqa: BLE001 - JSON-safe for the API client
         return jsonify({"error": "forecast failed",
                         "detail": f"{type(e).__name__}: {e}"}), 500
     if not isinstance(out, dict) or "error" in out:
+        reason = (out.get("reason", "unknown") if isinstance(out, dict)
+                  else "unknown")
+        degraded = bool(out.get("degraded")) if isinstance(out, dict) else False
+        code = 503 if reason == "backend_unavailable" else 422
         return jsonify({"error": "forecast unavailable",
-                        "detail": out.get("error", "unknown"),
-                        "slug": slug, "station": info["station"]}), 422
+                        "reason": reason,
+                        "detail": out.get("error", "unknown") if isinstance(out, dict) else "unknown",
+                        "hint": _FORECAST_422_HINTS.get(reason, ""),
+                        "backend": out.get("backend") if isinstance(out, dict) else None,
+                        "degraded": degraded,
+                        "slug": slug, "station": info["station"]}), code
     traj = out.get("trajectory") or []
     out["trajectory"] = traj[:days * 4]
     out["days"] = days
@@ -1199,6 +1275,71 @@ def _install_underscore_aliases(flask_app):
     flask_app.wsgi_app = _wsgi_with_aliases
 
 
+# --------------------------------------------------------------------------- #
+# research GNN influence — read-only JSON artifacts, hidden unless enabled
+# --------------------------------------------------------------------------- #
+def _influence_top(default: int, cap: int) -> int:
+    try:
+        v = int(request.args.get("top") or default)
+    except (TypeError, ValueError):
+        v = default
+    return max(1, min(v, cap))
+
+
+@app.get("/influence/meta")
+@app.get("/api/influence/meta")
+def influence_meta():
+    """Model version / split / caveat. ``available:false`` when off or missing."""
+    try:
+        return jsonify(_influence.meta())
+    except Exception as e:  # noqa: BLE001 - never surface a 500 to forecast clients
+        return jsonify({"available": False, "reason": type(e).__name__})
+
+
+@app.get("/influence/graph")
+@app.get("/api/influence/graph")
+def influence_graph():
+    """Nodes (lat/lon) + edges for the map overlay."""
+    try:
+        return jsonify(_influence.graph())
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"available": False, "reason": type(e).__name__})
+
+
+@app.get("/influence/station/<path:arg>")
+@app.get("/api/influence/station/<path:arg>")
+def influence_station(arg: str):
+    """Per-station top influencers / influenced. ``?top=5`` (1..25)."""
+    try:
+        top = _influence_top(5, 25)
+        hit = _resolve(arg)
+        name = hit[1]["station"] if hit else arg
+        return jsonify(_influence.station(name, top=top))
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"available": False, "reason": type(e).__name__})
+
+
+@app.get("/influence/district/<path:name>")
+@app.get("/api/influence/district/<path:name>")
+def influence_district(name: str):
+    """District-level influence row/column. ``?top=10`` (1..40)."""
+    try:
+        top = _influence_top(10, 40)
+        return jsonify(_influence.district(name, top=top))
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"available": False, "reason": type(e).__name__})
+
+
+@app.get("/influence/consistency")
+@app.get("/api/influence/consistency")
+def influence_consistency():
+    """Derived-feature consistency summary. ``available:false`` when off/missing."""
+    try:
+        return jsonify(_influence.consistency())
+    except Exception as e:  # noqa: BLE001 - never surface a 500
+        return jsonify({"available": False, "reason": type(e).__name__})
+
+
 _install_underscore_aliases(app)
 
 
@@ -1210,7 +1351,10 @@ def _http_error(e: HTTPException):
                  "/stations/<slug>/series", "/stations/<slug>/alerts",
                  "/fleet/alerts", "/districts", "/districts/<name>",
                  "/fleet/recovery",
-                 "/forecast/<slug>", "/assistant/chat"]
+                 "/forecast/<slug>", "/assistant/chat",
+                 "/influence/meta", "/influence/graph",
+                 "/influence/station/<id>", "/influence/district/<name>",
+                 "/influence/consistency"]
     guess = _difflib.get_close_matches(
         request.path.rstrip("/") or "/", available, n=1, cutoff=0.5)
     # also try matching the first segment ("/assistant_chat" -> "/assistant/chat")

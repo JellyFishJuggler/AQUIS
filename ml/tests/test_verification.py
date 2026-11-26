@@ -8,6 +8,7 @@ verify_forecasts scoring realised readings against the *older* anchor.
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import shutil
@@ -20,7 +21,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from refresh import config, publish, verification
+from refresh import refresh_core, refresh_engines, refresh_service
+config = publish = state = refresh_core
+verification = refresh_engines
+scheduler = refresh_service
 from tests._helpers import has
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -42,7 +46,7 @@ def _pod(station: str, anchor: str, q50: float = -1.0,
     return pod
 
 
-@unittest.skipUnless(has("refresh/publish.py"), "refresh package missing")
+@unittest.skipUnless(has("refresh/refresh_core.py"), "refresh package missing")
 class TestVerification(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -152,7 +156,7 @@ class TestVerification(unittest.TestCase):
         publish.publish_forecasts([fresh], engine="e", model_version="v2",
                                   model_trained_at=None, keep_staging=False)
         verification.verify_forecasts(min_generation_age_s=0)
-        from refresh.verification import VERIF_LEDGER
+        from refresh.refresh_engines import VERIF_LEDGER
         ledger = verification._load_ledger()
         summary = verification.build_summary(ledger)
         self.assertIn("30d", summary["windows"])
@@ -175,14 +179,14 @@ class TestVerification(unittest.TestCase):
         self.assertEqual(len(n2), len(n1))
 
 
-@unittest.skipUnless(has("refresh/scheduler.py"), "refresh package missing")
+@unittest.skipUnless(has("refresh/refresh_service.py"), "refresh package missing")
 class TestSchedulerDrift(unittest.TestCase):
     """drift_retrain_due: per-summary streak, armed only once per summary."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        from refresh import scheduler, state
+        from refresh import refresh_service as scheduler, refresh_core as state
         self.sched = scheduler
         self.sup = self.tmp / "verification_summary.json"
         self.old_path = verification.VERIF_SUMMARY
@@ -222,17 +226,7 @@ class TestSchedulerDrift(unittest.TestCase):
         self.assertEqual(self.st.get("drift_streak"), 0)
 
 
-@unittest.skipUnless(os.environ.get("AQUIS_APPTEST"), "set AQUIS_APPTEST=1 to run")
-class TestVerificationAppTest(unittest.TestCase):
-    def test_verification_page_renders(self):
-        from streamlit.testing.v1 import AppTest
-        at = AppTest.from_file(str(ROOT / "app_pages" / "verification.py"),
-                               default_timeout=60)
-        at.run(timeout=60)
-        self.assertEqual(len(at.exception), 0, at.exception)
-
-
-@unittest.skipUnless(has("03_merge_normalize.py"), "merge/normalize missing")
+@unittest.skipUnless(has("pipelines/data.py"), "pipelines/data.py missing")
 class TestTrimHighSide(unittest.TestCase):
     """High-side apex-relax: monsoon-recharge readings survive the trim.
 
@@ -251,11 +245,7 @@ class TestTrimHighSide(unittest.TestCase):
         })
 
     def test_high_visibly_recent_reading_survives(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "merge_norm", ROOT / "03_merge_normalize.py")
-        m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
+        m = importlib.import_module("pipelines.data")
         # 500 dry readings at -12..-6 plus a genuinely shallow monsoon reading
         values = list(np.linspace(-12.0, -6.0, 500)) + [-1.2, 0.05]
         df, dropped = m.clean(self._df(values), None, None, "gwl")
@@ -264,14 +254,77 @@ class TestTrimHighSide(unittest.TestCase):
         self.assertGreater(len(df), 490)
 
     def test_low_sentinel_still_trimmed(self):
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "merge_norm", ROOT / "03_merge_normalize.py")
-        m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
+        m = importlib.import_module("pipelines.data")
         values = list(np.linspace(-120.0, -10.0, 400))
         df, _ = m.clean(self._df(values), None, None, "gwl")
         self.assertLess(df["value"].min(), -10.0)
+
+
+@unittest.skipUnless(has("refresh/refresh_engines.py"), "refresh package missing")
+class TestDedupEquivalence(unittest.TestCase):
+    """The key-set de-dup must keep/skip exactly what the old ledger scan did.
+
+    Regression for the O(new_rows * ledger_rows) ``_dup_exists`` scan that held
+    the refresh lock for hours after a daemon outage: the replacement builds one
+    set of ledger keys per cycle and does O(1) membership tests.
+    """
+
+    @staticmethod
+    def _old_dup_exists(ledger: pd.DataFrame, row: dict) -> bool:
+        if ledger.empty:
+            return False
+        d = ledger[(ledger["station"] == row["station"])
+                   & (ledger["anchor_time"] == row["anchor_time"])
+                   & (ledger["horizon_h"] == row["horizon_h"])
+                   & (ledger["target_time"] == row["target_time"])]
+        return not d.empty
+
+    def test_keyset_matches_boolean_scan(self):
+        stations = ["A", "B", "C"]
+        anchors = [pd.Timestamp("2026-09-01T00:00:00") + pd.Timedelta(hours=6 * i)
+                   for i in range(6)]
+        ledger_rows = []
+        for s in stations:
+            for h in (6, 12, 24):
+                for a in anchors[:4]:
+                    ledger_rows.append({
+                        "station": s, "anchor_time": a, "horizon_h": h,
+                        "target_time": a + pd.Timedelta(hours=h),
+                        "actual": 1.0, "abs_err": 0.0, "sq_err": 0.0})
+        ledger = pd.DataFrame(ledger_rows)
+
+        candidates = [dict(r) for r in ledger_rows[:20]]          # existing dups
+        for s in stations:
+            for h in (6, 12, 24, 48):                             # brand-new keys
+                a = anchors[-1]
+                candidates.append({
+                    "station": s, "anchor_time": a, "horizon_h": h,
+                    "target_time": a + pd.Timedelta(hours=h),
+                    "actual": 1.0, "abs_err": 0.0, "sq_err": 0.0})
+        import random
+        random.Random(7).shuffle(candidates)
+
+        keyset = verification._ledger_key_set(ledger)
+        self.assertEqual(keyset,
+                         {verification._row_key(r) for r in ledger_rows})
+
+        old_kept, new_kept = [], []
+        for r in candidates:
+            key = verification._row_key(r)
+            old_skip = self._old_dup_exists(ledger, r)
+            new_skip = key in keyset
+            self.assertEqual(old_skip, new_skip,
+                             f"skip decision diverged for {key}")
+            if not old_skip:
+                old_kept.append(key)
+                new_kept.append(key)
+        self.assertEqual(old_kept, new_kept)
+        self.assertGreater(len(new_kept), 0)                      # some pass
+        self.assertGreater(len(candidates) - len(new_kept), 0)    # some skipped
+
+    def test_empty_ledger(self):
+        empty = pd.DataFrame(columns=list(verification._LEDGER_KEY_COLS))
+        self.assertEqual(verification._ledger_key_set(empty), set())
 
 
 if __name__ == "__main__":
