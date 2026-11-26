@@ -1,3 +1,5 @@
+import { ForecastChart } from "../../components/ForecastChart";
+import Svg, { Polyline, Polygon, Line, G, Rect, Circle, Text as SvgText, Defs, LinearGradient, Stop } from "react-native-svg";
 import React, { useState, useMemo, useEffect } from "react";
 import {
   View,
@@ -9,6 +11,7 @@ import {
   StatusBar,
   ActivityIndicator,
   FlatList,
+  Dimensions,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import {
@@ -94,295 +97,22 @@ function confLevelLabel(forecast: any): string {
   return "LOW";
 }
 
-// ─── Continuous Forecast Chart ──────────────────────────────────────────
-// Renders a continuous q50 line (rotated segments) + shaded q05–q95 envelope
+// ─── Continuous Forecast Chart (Delegates to ForecastChart) ───────────────
 function TrajectoryChart({
   trajectory,
   anchor,
+  stationName,
 }: {
   trajectory: any[];
   anchor: number;
+  stationName?: string;
 }) {
-  const [chartWidth, setChartWidth] = useState(0);
-  const CHART_H = 180;
-
-  const data = useMemo(() => {
-    if (!trajectory || trajectory.length < 2) return null;
-    const pts = trajectory
-      .filter(
-        (p: any) =>
-          p.q05 != null && p.q95 != null && p.q50 != null
-      )
-      .map((p: any, i: number) => ({
-        q05: p.q05 as number,
-        q50: p.q50 as number,
-        q95: p.q95 as number,
-        time: p.time as string,
-        confidence: (p.confidence_level as string ?? "DIRECTIONAL").toUpperCase(),
-        dayIndex: i,
-      }));
-    if (pts.length < 2) return null;
-
-    // Compute real tier boundaries from confidence_level transitions
-    const firstTime = new Date(pts[0].time).getTime();
-    const ptsWithDays = pts.map((p) => ({
-      ...p,
-      day: Math.round((new Date(p.time).getTime() - firstTime) / (24 * 3600 * 1000)),
-    }));
-
-    // Find transition points
-    let highEnd = 0;
-    let directionalEnd = 0;
-    let lastConf = ptsWithDays[0].confidence;
-    for (const p of ptsWithDays) {
-      if (lastConf === "HIGH" && p.confidence !== "HIGH") {
-        highEnd = p.day;
-      }
-      if (lastConf !== "LOW" && p.confidence === "LOW") {
-        directionalEnd = p.day;
-      }
-      lastConf = p.confidence;
-    }
-    // If no transitions found, use fallback boundaries
-    if (highEnd === 0) highEnd = Math.min(14, Math.floor(ptsWithDays.length / 3));
-    if (directionalEnd === 0) directionalEnd = Math.min(24, Math.floor(ptsWithDays.length * 2 / 3));
-
-    const allVals = pts.flatMap((p) => [p.q05, p.q95, p.q50]);
-    allVals.push(anchor);
-    const vMin = Math.min(...allVals);
-    const vMax = Math.max(...allVals);
-    const pad = (vMax - vMin) * 0.15 || 0.5;
-    const yMin = vMin - pad;
-    const yMax = vMax + pad;
-    const yRange = yMax - yMin;
-    const totalPts = pts.length;
-
-    return {
-      pts,
-      yMin,
-      yMax,
-      yRange,
-      totalPts,
-      highEnd,
-      directionalEnd,
-    };
-  }, [trajectory, anchor]);
-
-  if (!data) return null;
-
-  const { pts, yMin, yRange, totalPts, highEnd, directionalEnd } = data;
-
-  const toY = (v: number) =>
-    ((v - yMin) / yRange) * (CHART_H - 20) + 10;
-  const toX = (i: number) =>
-    chartWidth > 0
-      ? (i / Math.max(pts.length - 1, 1)) * (chartWidth - 8) + 4
-      : 0;
-
-  const yLabels = useMemo(() => {
-    const gwls = pts.map((p) => p.q50);
-    const min = Math.min(...gwls);
-    const max = Math.max(...gwls);
-    const range = max - min || 1;
-    return [max, max - range * 0.33, max - range * 0.66, min].map((v) =>
-      v.toFixed(2)
-    );
-  }, [pts]);
-
-  // Build line segments for q50
-  const lineSegments = useMemo(() => {
-    if (chartWidth === 0) return [];
-    return pts.slice(1).map((pt, i) => {
-      const prev = pts[i];
-      const x1 = toX(i);
-      const y1 = toY(prev.q50);
-      const x2 = toX(i + 1);
-      const y2 = toY(pt.q50);
-      const dx = x2 - x1;
-      const dy = y2 - y1;
-      const length = Math.sqrt(dx * dx + dy * dy);
-      const angle = Math.atan2(dy, dx) * (180 / Math.PI);
-      return { left: x1, top: y1, length, angle };
-    });
-  }, [pts, chartWidth]);
-
-  // Build envelope band segments (q05 → q95 height at each point)
-  const envelopeCols = useMemo(() => {
-    if (chartWidth === 0) return [];
-    const colW = Math.max(2, (chartWidth - 8) / pts.length);
-    return pts.map((p, i) => {
-      const x = toX(i);
-      const yQ05 = toY(p.q05);
-      const yQ95 = toY(p.q95);
-      const top = Math.min(yQ05, yQ95);
-      const height = Math.abs(yQ05 - yQ95);
-      return { left: x - colW / 2, top, width: colW, height };
-    });
-  }, [pts, chartWidth]);
-
-  // D+12 marker
-  const d12Idx = Math.floor(pts.length * 12 / 30);
-
   return (
-    <View style={chartStyles.wrap}>
-      <View style={chartStyles.tierRow}>
-        <View
-          style={[
-            chartStyles.tierBadge,
-            { backgroundColor: colors.positiveBg },
-          ]}
-        >
-          <Text
-            style={[chartStyles.tierText, { color: colors.positiveText }]}
-          >
-            D1-{highEnd}: High Conf
-          </Text>
-        </View>
-        <View
-          style={[
-            chartStyles.tierBadge,
-            { backgroundColor: colors.warningBg },
-          ]}
-        >
-          <Text
-            style={[chartStyles.tierText, { color: colors.warningText }]}
-          >
-            D{highEnd + 1}-{directionalEnd}: Directional
-          </Text>
-        </View>
-        <View
-          style={[
-            chartStyles.tierBadge,
-            { backgroundColor: colors.negativeBg },
-          ]}
-        >
-          <Text
-            style={[chartStyles.tierText, { color: colors.negativeText }]}
-          >
-            D{directionalEnd + 1}-30: Wide
-          </Text>
-        </View>
-      </View>
-
-      <View
-        style={chartStyles.chartArea}
-        onLayout={(e) => setChartWidth(e.nativeEvent.layout.width)}
-      >
-        {chartWidth > 0 && (
-          <>
-            {/* Y-axis labels */}
-            {yLabels.map((label, i) => (
-              <Text
-                key={i}
-                style={[
-                  chartStyles.yLabel,
-                  { top: `${(i / 3) * 85 + 7}%` },
-                ]}
-              >
-                {label}
-              </Text>
-            ))}
-
-            {/* Grid lines */}
-            {[0, 1, 2, 3].map((i) => (
-              <View
-                key={`g-${i}`}
-                style={[
-                  chartStyles.gridLine,
-                  { top: `${(i / 3) * 85 + 7}%` },
-                ]}
-              />
-            ))}
-
-            {/* Envelope band (shaded q05–q95 area) */}
-            {envelopeCols.map((col, i) => (
-              <View
-                key={`env-${i}`}
-                style={{
-                  position: "absolute",
-                  left: col.left,
-                  top: col.top,
-                  width: col.width,
-                  height: col.height,
-                  backgroundColor: "rgba(2,132,199,0.10)",
-                  borderRadius: 1,
-                }}
-              />
-            ))}
-
-            {/* Continuous q50 line (rotated segments) */}
-            {lineSegments.map((seg, i) => (
-              <View
-                key={`line-${i}`}
-                style={{
-                  position: "absolute",
-                  left: seg.left,
-                  top: seg.top,
-                  width: seg.length,
-                  height: 2.5,
-                  backgroundColor: colors.primary,
-                  borderRadius: 1.25,
-                  transform: [{ rotate: `${seg.angle}deg` }],
-                  transformOrigin: "left center",
-                }}
-              />
-            ))}
-
-            {/* q50 dots */}
-            {pts.map((p, i) => {
-              const x = toX(i);
-              const y = toY(p.q50);
-              return (
-                <View
-                  key={`dot-${i}`}
-                  style={{
-                    position: "absolute",
-                    left: x - 3,
-                    top: y - 3,
-                    width: 6,
-                    height: 6,
-                    borderRadius: 3,
-                    backgroundColor: colors.primary,
-                  }}
-                />
-              );
-            })}
-
-            {/* D+12 marker */}
-            {d12Idx > 0 && d12Idx < pts.length && (
-              <View
-                style={[
-                  chartStyles.d12Label,
-                  { left: toX(d12Idx) - 16 },
-                ]}
-              >
-                <Text style={chartStyles.d12Text}>D+12</Text>
-              </View>
-            )}
-
-            {/* Anchor dashed line */}
-            <View
-              style={[
-                chartStyles.anchorLine,
-                {
-                  top: toY(pts[0].q50),
-                  left: 0,
-                  right: 0,
-                },
-              ]}
-            />
-          </>
-        )}
-      </View>
-
-      <View style={chartStyles.xRow}>
-        {["T-0", "D+12", "D+20", "D+30"].map((l, i) => (
-          <Text key={i} style={chartStyles.xLabel}>
-            {l}
-          </Text>
-        ))}
-      </View>
-    </View>
+    <ForecastChart
+      trajectory={trajectory}
+      anchor={anchor}
+      stationName={stationName}
+    />
   );
 }
 
@@ -537,11 +267,21 @@ export default function ForecastTabScreen() {
             <Text style={fcStyles.topTitle}>30-Day Forecast</Text>
           </View>
 
-          {/* Station name */}
+          {/* Station Forecast Header */}
           <View style={{ paddingHorizontal: spacing.lg, marginBottom: spacing.sm }}>
-            <View style={{ marginBottom: spacing.xs }}>
-              <Text style={{ fontSize: 11, fontWeight: "600", color: colors.textSecondary, letterSpacing: 0.06 }}>
-                FORECAST TRAJECTORY
+            <View style={fcStyles.sectionHeader}>
+              <Text style={fcStyles.sectionTag}>
+                STATION FORECAST
+              </Text>
+              <Text style={fcStyles.sectionId}>
+                {selectedSlug
+                  ?.split("-")
+                  .pop()
+                  ?.toUpperCase() ?? "—"}
+              </Text>
+              <Text style={fcStyles.sectionSync}>
+                Last Sync:{" "}
+                {formatIstShort(facts?.last_date ?? "")}
               </Text>
             </View>
             <Text style={fcStyles.stationName} numberOfLines={1} ellipsizeMode="tail">
@@ -677,29 +417,6 @@ export default function ForecastTabScreen() {
             </View>
           ) : facts ? (
             <>
-              {/* Station Forecast Header */}
-              <View style={fcStyles.sectionHeader}>
-                <Text style={fcStyles.sectionTag}>
-                  STATION FORECAST
-                </Text>
-                <Text style={fcStyles.sectionId}>
-                  {selectedSlug
-                    ?.split("-")
-                    .pop()
-                    ?.toUpperCase() ?? "—"}
-                </Text>
-                <Text style={fcStyles.sectionSync}>
-                  Last Sync:{" "}
-                  {formatIstShort(facts.last_date ?? "")}
-                </Text>
-              </View>
-              <Text style={fcStyles.stationName} numberOfLines={1} ellipsizeMode="tail">
-                {facts.station}
-              </Text>
-              <Text style={fcStyles.stationDistrict} numberOfLines={1} ellipsizeMode="tail">
-                {facts.district}
-              </Text>
-
               {/* Projected Level Hero */}
               <View style={fcStyles.heroCard}>
                 <View style={fcStyles.heroTop}>
@@ -877,6 +594,7 @@ export default function ForecastTabScreen() {
                   <TrajectoryChart
                     trajectory={trajectory}
                     anchor={anchorGwl}
+                    stationName={station?.station}
                   />
                 ) : (
                   <View
@@ -1318,7 +1036,7 @@ const fcStyles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     gap: spacing.xs,
     marginTop: spacing.sm,
-    marginBottom: spacing.xs,
+    marginBottom: spacing.md,
   },
   chip: {
     flexDirection: "row",
@@ -1436,8 +1154,6 @@ const fcStyles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: spacing.lg,
-    marginTop: spacing.lg,
     marginBottom: spacing.xs,
   },
   sectionTag: {
@@ -1724,80 +1440,5 @@ const fcStyles = StyleSheet.create({
     color: colors.textMuted,
     textAlign: "center",
     lineHeight: 18,
-  },
-});
-
-// ─── Chart sub-styles ───────────────────────────────────────────────────
-const chartStyles = StyleSheet.create({
-  wrap: { marginTop: spacing.sm },
-  tierRow: {
-    flexDirection: "row",
-    gap: spacing.xs,
-    marginBottom: spacing.md,
-    flexWrap: "wrap",
-  },
-  tierBadge: {
-    borderRadius: radii.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xxs,
-  },
-  tierText: { fontSize: 10, fontWeight: "bold" },
-  chartArea: {
-    height: 180,
-    position: "relative",
-    marginBottom: spacing.sm,
-    marginLeft: 40,
-  },
-  yLabel: {
-    position: "absolute",
-    left: 0,
-    width: 36,
-    fontSize: 9,
-    color: colors.textMuted,
-    fontWeight: "500",
-    backgroundColor: colors.surface,
-    paddingHorizontal: 2,
-    zIndex: 2,
-    textAlign: "right",
-  },
-  gridLine: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    height: 1,
-    backgroundColor: colors.chartGrid,
-    opacity: 0.4,
-  },
-  d12Label: {
-    position: "absolute",
-    top: -20,
-    backgroundColor: "#0F172A",
-    borderRadius: 8,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    zIndex: 3,
-  },
-  d12Text: {
-    fontSize: 9,
-    color: "#FFFFFF",
-    fontWeight: "bold",
-  },
-  anchorLine: {
-    position: "absolute",
-    height: 1,
-    borderStyle: "dashed",
-    borderWidth: 1,
-    borderColor: colors.warning,
-    opacity: 0.5,
-    zIndex: 1,
-  },
-  xRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingLeft: 36,
-  },
-  xLabel: {
-    fontSize: 10,
-    color: colors.textMuted,
   },
 });

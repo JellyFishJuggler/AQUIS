@@ -21,8 +21,16 @@ OUT = BASE / "outputs"
 
 
 @st.cache_resource(show_spinner=False)
-def load_xgb_model() -> xgb.Booster:
-    return joblib.load(MODELS / "xgb_multihorizon.joblib")
+def load_xgb_model():
+    try:
+        return joblib.load(MODELS / "xgb_multihorizon.joblib")
+    except Exception:
+        try:
+            b = xgb.Booster()
+            b.load_model(str(MODELS / "traj_xgb_q50.json"))
+            return b
+        except Exception:
+            raise
 
 
 @st.cache_resource(show_spinner=False)
@@ -35,7 +43,22 @@ def load_quantile_models() -> dict:
     out = {}
     for q in ("q05", "q50", "q95"):
         f = MODELS / f"xgb_{q}.joblib"
-        out[q] = joblib.load(f) if f.exists() else None
+        if f.exists():
+            try:
+                out[q] = joblib.load(f)
+                continue
+            except Exception:
+                pass
+        jf = MODELS / f"traj_xgb_{q}.json"
+        if jf.exists():
+            try:
+                b = xgb.Booster()
+                b.load_model(str(jf))
+                out[q] = b
+                continue
+            except Exception:
+                pass
+        out[q] = None
     return out
 
 
@@ -165,23 +188,38 @@ def forward_forecast(station: str) -> dict:
     linear_b = load_linear_model()
     qmods = load_quantile_models()
     fnames = list(getattr(xgb_b, "feature_names_in_", cfg["num_cols"]))
-    pred_xgb = float(xgb_b.predict(last[fnames])[0])
+    # use traj feature set if available
+    import json
+    traj_cfg = json.loads((MODELS / "traj_config.json").read_text()) if (MODELS / "traj_config.json").exists() else {}
+    fnames_use = list(traj_cfg.get("feature_cols") or fnames)
+    X = last.reindex(columns=fnames_use, fill_value=0)
+    X = X.astype(float)
+    dm = xgb.DMatrix(X)
+    pred_xgb = float(xgb_b.predict(dm)[0])
     pred_ridge = float(
         linear_b.predict(last[list(cfg["num_cols"]) + ["Station", "District"]])[0])
     anchor = float(last["gwl"].iloc[0])
     date_from = pd.to_datetime(last["time"]).iloc[0]
 
-    # calibrated quantile interval (delta target -> level via anchor);
-    # clamp lo/hi to the median so independent quantile models never cross.
     qlev: dict[str, float] = {}
     k = float(load_quantile_calibration().get("widen_factor_k", 1.0))
     if qmods.get("q05") and qmods.get("q95") and qmods.get("q50"):
-        pred_q = {q: float(m.predict(last[fnames])[0]) for q, m in qmods.items() if m is not None}
-        med = anchor + pred_q["q50"]
-        lo = anchor + min(pred_q["q05"], pred_q["q50"])
-        hi = anchor + max(pred_q["q95"], pred_q["q50"])
-        qlev = {"q05": med - k * (med - lo), "q50": med,
-                "q95": med + k * (hi - med)}
+        pred_q = {}
+        for q, m in qmods.items():
+            if m is None:
+                continue
+            try:
+                qm_f = list(traj_cfg.get("feature_cols") or fnames_use)
+                Xq = last.reindex(columns=qm_f, fill_value=0).astype(float)
+                pred_q[q] = float(m.predict(xgb.DMatrix(Xq))[0])
+            except Exception:
+                continue
+        if all(kq in pred_q for kq in ("q05", "q50", "q95")):
+            med = anchor + pred_q["q50"]
+            lo = anchor + min(pred_q["q05"], pred_q["q50"])
+            hi = anchor + max(pred_q["q95"], pred_q["q50"])
+            qlev = {"q05": med - k * (med - lo), "q50": med,
+                    "q95": med + k * (hi - med)}
     band_half = float((qlev["q95"] - qlev["q05"]) / 2) if qlev else None
 
     # per-station uncertainty context from the honest re-score (test stations only)
