@@ -28,6 +28,8 @@ back-end/.env.*
 
 # Python
 ml/venv/
+ml/venv312/
+ml/.venv/
 **/__pycache__/
 *.py[cod]
 *.pyo
@@ -50,9 +52,18 @@ ml/data/selected/*.csv
 *.h5
 *.pt
 *.onnx
+# GRU weights ARE committed on purpose (deployment needs them at runtime; ~110KB each)
+!ml/models/traj_dl.pt
+!ml/models/pooled_dl.pt
 
 # ML training feature matrices (rebuilt by 06_features; app reads aligned/ at runtime)
 ml/data/features/
+# 6h feature matrices (rebuilt by 14_6h_features)
+ml/data/features_6h/
+# v2 feature store (rebuilt by the v2 pipeline; >280MB, exceeds GitHub limits)
+ml/data_v2/
+# bulk archived snapshot of stale data_v2 (copy, not source)
+ml/outputs/diagnostics_phase3a/stale_data_v2_*/
 # refresh pipeline runtime state (forecasts, journal, lock, candidate models)
 ml/data/refresh/
 # redundant 50MB wide export of table.parquet (app reads parquet)
@@ -81,3 +92,16 @@ Thumbs.db
 .agents
 .paper
 ml/data/features_traj/
+
+# local safety snapshots (pre-ablation backups kept on disk; not versioned)
+ml/backups/
+ml-temp/
+
+# refresh cycle backups (local, regenerated)
+*.prev.refresh
+
+ml/tests
+# Research GNN: checkpoints/configs stay local, per-fold run cache is regenerated
+ml/models/research/
+ml/outputs/gnn_influence/folds/runs/
+ml/outputs/gnn_influence/*.log

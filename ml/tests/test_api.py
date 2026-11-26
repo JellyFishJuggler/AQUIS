@@ -62,7 +62,7 @@ class TestStationDetail(unittest.TestCase):
             self.assertIn(k, body)
 
     def test_detail_matches_chat_facts(self):
-        import _assistant
+        import core.assistant as _assistant
         chat_facts = _assistant.StationAssistant().facts(
             "ASHADHA PRATHMIK VIDYALAYA")
         body = self.client.get(f"/stations/{self.slug}").get_json()
@@ -193,10 +193,11 @@ class TestFleetAlerts(unittest.TestCase):
         cls.client = api.app.test_client()
 
     def test_fleet_shape_and_counts(self):
+        from core.thresholds import ZONE_ORDER
         body = self.client.get("/fleet/alerts?limit=5").get_json()
         self.assertEqual(len(body["alerts"]), 5)
         for a in body["alerts"]:
-            self.assertIn(a["zone"], ("safe", "alert", "danger", "unknown"))
+            self.assertIn(a["zone"], ZONE_ORDER)
             for k in ("slug", "station", "district", "zone", "reason",
                       "change_30d_m", "band_half_m"):
                 self.assertIn(k, a)
@@ -254,8 +255,9 @@ class TestDistricts(unittest.TestCase):
                   "stations", "scarcity_basis"):
             self.assertIn(k, body)
         self.assertTrue(body["stations"])
+        from core.thresholds import ZONE_ORDER
         for s in body["stations"]:
-            self.assertIn(s["zone"], ("safe", "alert", "danger", "unknown"))
+            self.assertIn(s["zone"], ZONE_ORDER)
 
     def test_detail_unknown_404(self):
         r = self.client.get("/districts/BOGUSXYZ")
@@ -295,6 +297,33 @@ class TestFleetRecovery(unittest.TestCase):
     def test_recovery_bad_sort_400(self):
         r = self.client.get("/fleet/recovery?sort=bogus")
         self.assertEqual(r.status_code, 400)
+
+
+@unittest.skipUnless(has("api.py") and has("data/aligned/table_6h.parquet"),
+                     "api module / aligned table missing")
+class TestForecastErrors(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import api
+        cls.client = api.app.test_client()
+
+    def test_forecast_ok(self):
+        r = self.client.get("/forecast/ramchhitoni-sahawar-up-011")
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True)[:300])
+        self.assertIn("trajectory", r.get_json())
+
+    def test_forecast_422_has_reason(self):
+        # amlour: telemetry exists but no usable feature frame
+        r = self.client.get("/forecast/amlour")
+        self.assertEqual(r.status_code, 422)
+        body = r.get_json()
+        self.assertEqual(body["error"], "forecast unavailable")
+        self.assertEqual(body["reason"], "no_feature_frame")
+        self.assertTrue(body["hint"])
+
+    def test_forecast_unknown_slug_404(self):
+        r = self.client.get("/forecast/no-such-xyz")
+        self.assertEqual(r.status_code, 404)
 
 
 @unittest.skipUnless(has("api.py") and has("data/aligned/table_6h.parquet"),
