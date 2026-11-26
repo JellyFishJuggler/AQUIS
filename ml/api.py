@@ -53,6 +53,7 @@ import numpy as np
 import pandas as pd
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from flasgger import Swagger
 from werkzeug.exceptions import HTTPException
 
 _ROOT = Path(__file__).resolve().parent
@@ -148,6 +149,16 @@ SERIES_LIMIT_MAX = 6000
 
 app = Flask(__name__)
 CORS(app)
+swagger = Swagger(app, template={
+    "swagger": "2.0",
+    "info": {
+        "title": "AQUIS ML API",
+        "description": "ML service for groundwater level forecasting and assistant",
+        "version": VERSION,
+    },
+    "basePath": "/",
+    "schemes": ["http"],
+})
 
 # Trailing slashes must never 404 (mobile clients / tunnels often append
 # them): /health/ == /health, /stations/<slug>/series/ == .../series.
@@ -1226,5 +1237,5 @@ def _handle_error(e):
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5000"))
-    print(f"AQUIS ML API → http://localhost:{port} (version {VERSION})")
+    print(f"AQUIS ML API -> http://localhost:{port} (version {VERSION})")
     app.run(host="0.0.0.0", port=port, threaded=True)
