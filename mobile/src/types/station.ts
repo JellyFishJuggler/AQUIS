@@ -10,8 +10,7 @@ export interface StationListItem {
   external_station_id: string;
 }
 
-// Raw DB row shape — what GET /stations actually returns
-// data-model.md: stations table columns
+// Raw DB row shape — used by mock station list before normalization
 export interface StationRow {
   id: number;
   station_name: string;
@@ -26,27 +25,24 @@ export interface StationRow {
   observation_count: number;
 }
 
-// ml-build-spec §10.4 — _forecast_summary(station) computed fields
-// Real API shape from POST /assistant/chat → facts.forecast
+// _forecast_summary(station) computed fields (GET /stations/<slug> & POST /assistant/chat)
 export interface StationForecast {
   anchor: number;
   day30_pred: number;
   change_30d_pred: number;
   direction: string; // "expected rise" | "expected decline" | "stable"
   plausible: boolean;
-  band_half: number;
-  q05_level: number;
-  q95_level: number;
-  station_stride_rmse: number;
+  band_half: number | null;
+  q05_level: number | null;
+  q95_level: number | null;
+  station_stride_rmse: number | null;
   high_uncertainty: boolean;
-  // Optional fields present in real response
   level?: number;
-  obs_max?: number;
-  obs_min?: number;
+  obs_max?: number | null;
+  obs_min?: number | null;
 }
 
-// ml-build-spec §10.4 + §10.7 — facts dict (station detail KPIs)
-// Now matches GET /stations/<slug> shape exactly (v3.3.0)
+// Per-station facts contract (GET /stations/<slug>)
 export interface StationFacts {
   slug: string;
   station: string;

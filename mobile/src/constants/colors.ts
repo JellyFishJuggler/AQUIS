@@ -13,6 +13,7 @@ export const colors = {
   surfaceContainer: "#E5EEFF",
   surfaceContainerHigh: "#DCE9FF",
   surfaceContainerHighest: "#D3E4FE",
+  mapLoadingBg: "#E8F0FE",
 
   // ── Primary (Hydrological Blue) ──
   primary: "#0284C7",
@@ -64,6 +65,30 @@ export const colors = {
   chartBand: "rgba(2,132,199,0.12)",
   chartGrid: "#E2E8F0",
   chartMedianLine: "#0284C7",
+  chartCyan: "#06B6D4",
+  chartCyanBright: "#38BDF8",
+  chartDarkSurface: "#0F172A",
+  chartDarkBorder: "rgba(56, 189, 248, 0.4)",
+  chartDarkDivider: "rgba(255, 255, 255, 0.15)",
+  chartDarkDividerSubtle: "rgba(255, 255, 255, 0.1)",
+  chartDarkMuted: "#94A3B8",
+  chartDarkText: "#CBD5E1",
+  chartDarkSubtext: "#E2E8F0",
+  chartEnvelopeStroke: "rgba(6, 182, 212, 0.35)",
+  chartAnchorText: "#FDE68A",
+
+  // ── Chat ──
+  userBubbleBg: "#F0EBFF",
+
+  // ── Driver Series Colors ──
+  driverRain: "#3B82F6",
+  driverTemp: "#EF4444",
+  driverRiver: "#0EA5E9",
+  driverHumidity: "#8B5CF6",
+  driverSolar: "#F59E0B",
+  driverWind: "#6366F1",
+  driverPressure: "#14B8A6",
+  driverCanal: "#06B6D4",
 
   // ── Map pins ──
   mapPinNoForecast: "#94A3B8",

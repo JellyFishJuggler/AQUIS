@@ -693,11 +693,11 @@ const styles = StyleSheet.create({
   tooltipCard: {
     position: "absolute",
     width: 186,
-    backgroundColor: "#0F172A",
+    backgroundColor: colors.chartDarkSurface,
     borderRadius: radii.md,
     padding: spacing.sm,
     borderWidth: 1,
-    borderColor: "rgba(56, 189, 248, 0.4)",
+    borderColor: colors.chartDarkBorder,
     ...elevation.high,
     zIndex: 99,
   },
@@ -706,18 +706,18 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     borderBottomWidth: 0.8,
-    borderBottomColor: "rgba(255, 255, 255, 0.15)",
+    borderBottomColor: colors.chartDarkDivider,
     paddingBottom: 4,
     marginBottom: 4,
   },
   tooltipDayTitle: {
     fontSize: 11,
     fontWeight: "700",
-    color: "#38BDF8",
+    color: colors.chartCyanBright,
   },
   tooltipDateText: {
     fontSize: 9.5,
-    color: "#94A3B8",
+    color: colors.chartDarkMuted,
   },
   tooltipRow: {
     flexDirection: "row",
@@ -727,17 +727,17 @@ const styles = StyleSheet.create({
   },
   tooltipLabel: {
     fontSize: 9,
-    color: "#94A3B8",
+    color: colors.chartDarkMuted,
     fontWeight: "500",
   },
   tooltipValBold: {
     fontSize: 9.5,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: colors.onPrimary,
   },
   tooltipValMuted: {
     fontSize: 9,
-    color: "#CBD5E1",
+    color: colors.chartDarkText,
   },
   tooltipZoneWrap: {
     flexDirection: "row",
@@ -746,7 +746,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
     paddingTop: 4,
     borderTopWidth: 0.8,
-    borderTopColor: "rgba(255, 255, 255, 0.1)",
+    borderTopColor: colors.chartDarkDividerSubtle,
   },
   tooltipZoneDot: {
     width: 6,
@@ -756,7 +756,7 @@ const styles = StyleSheet.create({
   tooltipZoneText: {
     fontSize: 8.5,
     fontWeight: "600",
-    color: "#E2E8F0",
+    color: colors.chartDarkSubtext,
   },
   footerToolbar: {
     flexDirection: "row",

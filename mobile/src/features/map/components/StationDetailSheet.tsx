@@ -310,7 +310,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#DCE9FF",
+    backgroundColor: colors.surfaceContainerHigh,
     alignSelf: "center",
     marginBottom: spacing.md,
   },
@@ -366,7 +366,7 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
   },
   kpiCardForecast: {
-    backgroundColor: "#EFF4FF",
+    backgroundColor: colors.surfaceContainerLow,
   },
   kpiCardHeader: {
     flexDirection: "row",
@@ -390,7 +390,7 @@ const styles = StyleSheet.create({
   },
   checkmarkSymbol: {
     fontSize: 10,
-    color: "#FFFFFF",
+    color: colors.onPrimary,
     fontWeight: "bold",
   },
   kpiTrend: {
@@ -430,7 +430,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: "#F1F5F9",
+    backgroundColor: colors.divider,
     borderRadius: 12,
     padding: spacing.md,
     marginBottom: spacing.lg,
@@ -455,10 +455,10 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
   },
   mlBadge: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: colors.surface,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: colors.border,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xxs,
   },

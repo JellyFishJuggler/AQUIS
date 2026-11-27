@@ -22,13 +22,23 @@ export function formatIstShort(iso: string): string {
   return formatInTimeZone(new Date(iso), IST, "d MMM");
 }
 
-/** "2 hours ago" relative time (from now) */
-export function formatRelativeTime(iso: string): string {
+/** "5 Sep 18:00 IST" — used in sync & anchor timestamps */
+export function formatIstTimestamp(iso: string): string {
   if (!iso) return "—";
-  const ts = new Date(iso).getTime();
+  try {
+    const normalized = iso.includes("T") ? iso : iso.replace(" ", "T");
+    return `${formatInTimeZone(new Date(normalized), IST, "d MMM HH:mm")} IST`;
+  } catch {
+    return iso;
+  }
+}
+
+/** "2h ago" relative time (accepts ISO string or Date) */
+export function formatRelativeTime(input: string | Date): string {
+  if (!input) return "—";
+  const ts = input instanceof Date ? input.getTime() : new Date(input).getTime();
   if (isNaN(ts)) return "—";
   const diff = Date.now() - ts;
-  if (diff < 0) return "just now";
   if (diff < 60_000) return "just now";
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
@@ -40,7 +50,7 @@ export function formatIstFullDate(iso: string): string {
   return formatInTimeZone(new Date(iso), IST, "EEEE, d MMMM yyyy");
 }
 
-/** "18:00 IST" for display with explicit IST suffix */
+/** "18:00" IST */
 export function formatIstTime(iso: string): string {
   return formatInTimeZone(new Date(iso), IST, "HH:mm");
 }

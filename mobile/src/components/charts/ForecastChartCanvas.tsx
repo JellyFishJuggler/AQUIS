@@ -247,13 +247,13 @@ export function ForecastChartCanvas({
           </ClipPath>
 
           <LinearGradient id="envelopeGrad" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0%" stopColor="#06B6D4" stopOpacity="0.22" />
-            <Stop offset="100%" stopColor="#0284C7" stopOpacity="0.08" />
+            <Stop offset="0%" stopColor={colors.chartCyan} stopOpacity="0.22" />
+            <Stop offset="100%" stopColor={colors.primary} stopOpacity="0.08" />
           </LinearGradient>
 
           <LinearGradient id="lineGlow" x1="0" y1="0" x2="1" y2="0">
-            <Stop offset="0%" stopColor="#06B6D4" stopOpacity="0.9" />
-            <Stop offset="100%" stopColor="#38BDF8" stopOpacity="1" />
+            <Stop offset="0%" stopColor={colors.chartCyan} stopOpacity="0.9" />
+            <Stop offset="100%" stopColor={colors.chartCyanBright} stopOpacity="1" />
           </LinearGradient>
         </Defs>
 
@@ -277,7 +277,7 @@ export function ForecastChartCanvas({
               y1={tick.y}
               x2={width - padding.right}
               y2={tick.y}
-              stroke={colors.chartGrid || "#CBD5E1"}
+              stroke={colors.chartGrid || colors.borderStrong}
               strokeWidth={0.8}
               strokeDasharray="3 3"
               opacity={0.6}
@@ -303,7 +303,7 @@ export function ForecastChartCanvas({
               y1={padding.top}
               x2={xt.x}
               y2={padding.top + plotH}
-              stroke={colors.chartGrid || "#CBD5E1"}
+              stroke={colors.chartGrid || colors.borderStrong}
               strokeWidth={0.6}
               strokeDasharray="2 4"
               opacity={0.4}
@@ -332,7 +332,7 @@ export function ForecastChartCanvas({
                 y={padding.top}
                 width={Math.max(0, toX(4) - toX(0))}
                 height={plotH}
-                fill="#10B981"
+                fill={colors.positive}
                 fillOpacity={0.06}
               />
               {/* D5-D6: Directional confidence (Amber tint) */}
@@ -341,7 +341,7 @@ export function ForecastChartCanvas({
                 y={padding.top}
                 width={Math.max(0, toX(6) - toX(4))}
                 height={plotH}
-                fill="#F59E0B"
+                fill={colors.warning}
                 fillOpacity={0.06}
               />
               {/* D7-D30: Wide uncertainty (Subtle slate tint) */}
@@ -350,7 +350,7 @@ export function ForecastChartCanvas({
                 y={padding.top}
                 width={Math.max(0, toX(30) - toX(6))}
                 height={plotH}
-                fill="#64748B"
+                fill={colors.textMuted}
                 fillOpacity={0.03}
               />
               {/* Vertical boundary dividers at D4 and D6 */}
@@ -359,7 +359,7 @@ export function ForecastChartCanvas({
                 y1={padding.top}
                 x2={toX(4)}
                 y2={padding.top + plotH}
-                stroke="#10B981"
+                stroke={colors.positive}
                 strokeWidth={0.8}
                 strokeDasharray="2 2"
                 opacity={0.35}
@@ -369,7 +369,7 @@ export function ForecastChartCanvas({
                 y1={padding.top}
                 x2={toX(6)}
                 y2={padding.top + plotH}
-                stroke="#F59E0B"
+                stroke={colors.warning}
                 strokeWidth={0.8}
                 strokeDasharray="2 2"
                 opacity={0.35}
@@ -382,7 +382,7 @@ export function ForecastChartCanvas({
             <Polygon
               points={envelopePoints}
               fill="url(#envelopeGrad)"
-              stroke="rgba(6, 182, 212, 0.35)"
+              stroke={colors.chartEnvelopeStroke}
               strokeWidth={0.8}
             />
           )}
@@ -423,7 +423,7 @@ export function ForecastChartCanvas({
                 cx={toX(pt.day)}
                 cy={toY(pt.q50)}
                 r={3.5}
-                fill="#06B6D4"
+                fill={colors.chartCyan}
                 stroke={colors.surface}
                 strokeWidth={1.5}
               />
@@ -439,7 +439,7 @@ export function ForecastChartCanvas({
                 y1={padding.top}
                 x2={toX(crosshairPt.day)}
                 y2={padding.top + plotH}
-                stroke="#38BDF8"
+                stroke={colors.chartCyanBright}
                 strokeWidth={1.5}
                 strokeDasharray="3 3"
               />
@@ -448,24 +448,24 @@ export function ForecastChartCanvas({
                 cx={toX(crosshairPt.day)}
                 cy={toY(crosshairPt.q95)}
                 r={3.5}
-                fill="#06B6D4"
-                stroke="#FFFFFF"
+                fill={colors.chartCyan}
+                stroke={colors.onPrimary}
                 strokeWidth={1}
               />
               <Circle
                 cx={toX(crosshairPt.day)}
                 cy={toY(crosshairPt.q05)}
                 r={3.5}
-                fill="#06B6D4"
-                stroke="#FFFFFF"
+                fill={colors.chartCyan}
+                stroke={colors.onPrimary}
                 strokeWidth={1}
               />
               <Circle
                 cx={toX(crosshairPt.day)}
                 cy={toY(crosshairPt.q50)}
                 r={6}
-                fill="#38BDF8"
-                stroke="#FFFFFF"
+                fill={colors.chartCyanBright}
+                stroke={colors.onPrimary}
                 strokeWidth={2}
               />
             </G>
@@ -487,7 +487,7 @@ export function ForecastChartCanvas({
                 width={88}
                 height={15}
                 rx={3.5}
-                fill="#0F172A"
+                fill={colors.chartDarkSurface}
                 stroke={colors.warning}
                 strokeWidth={0.8}
                 opacity={0.95}
@@ -497,7 +497,7 @@ export function ForecastChartCanvas({
                 y={Math.max(4, anchorY - 18) + 11}
                 fontSize={8.5}
                 fontWeight="bold"
-                fill="#FDE68A"
+                fill={colors.chartAnchorText}
                 textAnchor="middle"
               >
                 T-0: {anchor.toFixed(2)}m
@@ -514,8 +514,8 @@ export function ForecastChartCanvas({
                 cx={lastX}
                 cy={lastY}
                 r={5}
-                fill="#38BDF8"
-                stroke="#FFFFFF"
+                fill={colors.chartCyanBright}
+                stroke={colors.onPrimary}
                 strokeWidth={1.5}
               />
               <Rect
@@ -531,7 +531,7 @@ export function ForecastChartCanvas({
                 y={Math.max(padding.top - 8, lastY - 22) + 12}
                 fontSize={9}
                 fontWeight="bold"
-                fill="#FFFFFF"
+                fill={colors.onPrimary}
                 textAnchor="middle"
               >
                 {lastPt.q50.toFixed(2)}m

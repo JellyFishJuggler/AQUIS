@@ -323,7 +323,7 @@ const styles = StyleSheet.create({
   },
   mapFallback: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "#E8F0FE",
+    backgroundColor: colors.mapLoadingBg,
     justifyContent: "center",
     alignItems: "center",
     gap: spacing.md,

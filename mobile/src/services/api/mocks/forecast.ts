@@ -2,7 +2,7 @@ import type {
   ForecastResponse,
   TrajectoryPoint,
 } from "@/types/forecast";
-import { ApiRequestError } from "../index";
+import { ApiRequestError } from "../client";
 
 // ---------------------------------------------------------------------------
 // Mock trajectory generation — matches ml/_trajectory.py trajectory_forecast()
