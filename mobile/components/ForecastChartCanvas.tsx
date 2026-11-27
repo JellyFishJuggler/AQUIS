@@ -14,7 +14,6 @@ import Svg, {
   ClipPath,
 } from "react-native-svg";
 import { colors } from "../theme/colors";
-import { radii } from "../theme/spacing";
 
 export interface ForecastDataPoint {
   day: number;

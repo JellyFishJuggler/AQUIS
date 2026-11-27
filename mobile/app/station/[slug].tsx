@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { colors, typography } from "../../theme/colors";
-import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "../../theme/spacing";
+import { spacing, radii, BOTTOM_NAV_CLEARANCE } from "../../theme/spacing";
 import {
   useStationFactsBySlug,
   useForecast,
@@ -200,11 +200,6 @@ export default function StationDetailScreen() {
     slug ?? null
   );
   const { data: forecast } = useForecast(slug ?? null);
-
-  const currentStation = useMemo(
-    () => stations.find((s) => s.slug === slug) ?? null,
-    [stations, slug]
-  );
 
   useEffect(() => {
     if (!facts?.district || !slug || stations.length === 0) return;

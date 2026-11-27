@@ -127,7 +127,7 @@ export const mockErrors = {
 } as const;
 
 export function getMockAssistantResponse(
-  question: string,
+  _question: string,
   station: string
 ): AssistantResponse {
   if (station.includes("Nonexistent")) return mockAssistantNoTelemetry;

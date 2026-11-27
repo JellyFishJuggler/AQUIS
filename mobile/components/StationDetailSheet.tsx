@@ -18,7 +18,6 @@ const { height: SCREEN_H } = Dimensions.get("window");
 interface Props {
   station: StationDetailResponse;
   forecast: ForecastResponse | null;
-  onClose: () => void;
   onMoreInfo: () => void;
 }
 
@@ -175,7 +174,7 @@ function MiniChart({ slug }: { slug: string | null }) {
   );
 }
 
-export default function StationDetailSheet({ station, forecast, onClose, onMoreInfo }: Props) {
+export default function StationDetailSheet({ station, forecast, onMoreInfo }: Props) {
   const zone = useMemo(() => {
     if (!station) return "unknown";
     const f = station.forecast;
@@ -187,7 +186,6 @@ export default function StationDetailSheet({ station, forecast, onClose, onMoreI
   }, [station]);
 
   const level = station.last;
-  const lastDate = station.last_date;
   const median = station.district_context?.median;
   const change30d = station.forecast?.change_30d_pred ?? 0;
   const day30Pred = forecast?.trajectory_30d?.level ?? station.forecast?.day30_pred ?? null;
@@ -529,17 +527,6 @@ const styles = StyleSheet.create({
   chartDayLabelActive: {
     color: colors.primary,
     fontWeight: "bold",
-  },
-  chartPlaceholder: {
-    height: 80,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radii.md,
-  },
-  chartPlaceholderText: {
-    fontSize: 12,
-    color: colors.textMuted,
   },
   ctaButton: {
     flexDirection: "row",

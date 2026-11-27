@@ -23,7 +23,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { StationDetailResponse } from "../../types/api";
 import type { ForecastResponse } from "../../types/forecast";
 
-const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
+const { height: SCREEN_H } = Dimensions.get("window");
 
 const LEAFLET_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -151,7 +151,7 @@ export default function MapHomeScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { data: stations, loading: stationsLoading, error: stationsError } = useStations();
-  const { data: fleetAlertsData, loading: fleetLoading, error: fleetError } = useFleetAlerts(2000);
+  const { data: fleetAlertsData, error: fleetError } = useFleetAlerts(2000);
 
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [stationDetail, setStationDetail] = useState<StationDetailResponse | null>(null);
@@ -221,8 +221,6 @@ export default function MapHomeScreen() {
 
   const handleStationTap = useCallback(
     async (slug: string) => {
-      const matchedStation = stations.find((s) => s.slug === slug);
-
       setSelectedSlug(slug);
       setLoadingDetail(true);
       showSheet();
@@ -237,7 +235,7 @@ export default function MapHomeScreen() {
       }
       setLoadingDetail(false);
     },
-    [showSheet, stations]
+    [showSheet]
   );
 
   const stationsWithCoords = useMemo(
@@ -416,7 +414,6 @@ export default function MapHomeScreen() {
             <StationDetailSheet
               station={stationDetail}
               forecast={stationForecast}
-              onClose={hideSheet}
               onMoreInfo={() => {
                 hideSheet();
                 if (selectedSlug) router.push(`/station/${selectedSlug}`);

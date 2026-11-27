@@ -438,8 +438,6 @@ function MentionChips({
 }
 
 export default function AssistantScreen() {
-  const insets = useSafeAreaInsets();
-  const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -448,7 +446,7 @@ export default function AssistantScreen() {
   const [selectedDistrict, setSelectedDistrict] = useState<string | null>(null);
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
 
-  const { data: allStations, loading: stationsLoading } = useStations();
+  const { data: allStations } = useStations();
 
   useFocusEffect(
     useCallback(() => {
@@ -1258,8 +1256,6 @@ const s = StyleSheet.create({
     fontWeight: "700",
     color: colors.textOnPrimary,
   },
-
-  pickerContainer: { flex: 1, paddingTop: spacing.sm, paddingBottom: BOTTOM_NAV_CLEARANCE },
 
   // Station list styles
   listContent: { paddingBottom: BOTTOM_NAV_CLEARANCE },

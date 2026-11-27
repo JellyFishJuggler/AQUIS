@@ -7,7 +7,6 @@ import {
   StyleSheet,
   BackHandler,
   useWindowDimensions,
-  Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as ScreenOrientation from "expo-screen-orientation";

@@ -15,7 +15,6 @@ import { colors, typography } from "../../theme/colors";
 import { spacing, radii, BOTTOM_NAV_CLEARANCE } from "../../theme/spacing";
 import {
   useStationFactsBySlug,
-  useForecast,
   useStationSeries,
   useStations,
 } from "../../lib/hooks";
@@ -290,7 +289,6 @@ export default function DriversScreen() {
   const { data: facts, loading: factsLoading } = useStationFactsBySlug(
     slug ?? null
   );
-  const { data: forecast } = useForecast(slug ?? null);
   const { data: series, loading: seriesLoading } = useStationSeries(
     slug ?? null,
     { limit: 500 }
@@ -951,35 +949,6 @@ const s = StyleSheet.create({
     color: colors.textMuted,
     fontSize: 9,
     fontStyle: "italic",
-  },
-
-  noDataChart: {
-    height: 100,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radii.md,
-    gap: spacing.xs,
-    padding: spacing.md,
-  },
-  noDataChartTitle: {
-    ...typography.bodySm,
-    color: colors.textSecondary,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  noDataChartSubtext: {
-    ...typography.bodySm,
-    color: colors.textMuted,
-    fontSize: 10,
-    textAlign: "center",
-  },
-  noDataChartHint: {
-    ...typography.bodySm,
-    color: colors.textMuted,
-    fontSize: 9,
-    fontStyle: "italic",
-    textAlign: "center",
   },
 
   corrRow: {
