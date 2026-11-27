@@ -17,34 +17,6 @@ export const DIRECTION_COLORS: Record<string, string> = {
   declining: colors.negative,
 };
 
-export function formatIstShort(iso: string): string {
-  if (!iso) return "—";
-  try {
-    const d = new Date(iso.replace(" ", "T"));
-    const ist = new Date(d.getTime() + 5.5 * 3600 * 1000);
-    const dd = ist.getUTCDate();
-    const mon = [
-      "Jan",
-      "Feb",
-      "Mar",
-      "Apr",
-      "May",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Oct",
-      "Nov",
-      "Dec",
-    ][ist.getUTCMonth()];
-    const hh = String(ist.getUTCHours()).padStart(2, "0");
-    const mm = String(ist.getUTCMinutes()).padStart(2, "0");
-    return `${dd} ${mon} ${hh}:${mm} IST`;
-  } catch {
-    return iso;
-  }
-}
-
 export function strengthLabel(corr: number): string {
   const abs = Math.abs(corr);
   if (abs >= 0.6) return "strong";

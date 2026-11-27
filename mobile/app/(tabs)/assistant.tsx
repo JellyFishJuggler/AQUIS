@@ -26,11 +26,11 @@ import {
 import {
   SUGGESTED_QUESTIONS,
   extractStationCode,
-  formatChatTime,
   shouldShowRecoveryCurve,
   shouldShowSpatialMatrix,
   type ChatMessage,
 } from "@/features/assistant/utils/assistantHelpers";
+import { formatRelativeTime } from "@/utils/timezone";
 import { AssistantHeader } from "@/features/assistant/components/AssistantHeader";
 import { AssistantStationPicker } from "@/features/assistant/components/AssistantStationPicker";
 import { StationContextCard } from "@/features/assistant/components/StationContextCard";
@@ -224,7 +224,7 @@ export default function AssistantScreen() {
                       <View>
                         <Text style={s.assistantName}>AQUIS Engine</Text>
                         <Text style={s.assistantTime}>
-                          • {formatChatTime(item.timestamp)}
+                          • {formatRelativeTime(item.timestamp)}
                         </Text>
                       </View>
                     </View>
@@ -358,7 +358,7 @@ const s = StyleSheet.create({
   userBubble: {
     alignSelf: "flex-end",
     maxWidth: "85%",
-    backgroundColor: "#F0EBFF",
+    backgroundColor: colors.userBubbleBg,
     borderRadius: radii.lg,
     borderBottomRightRadius: spacing.xs,
     padding: spacing.lg,

@@ -308,7 +308,7 @@ const s = StyleSheet.create({
     alignItems: "center",
   },
   avatarText: {
-    color: "#FFFFFF",
+    color: colors.onPrimary,
     fontSize: 16,
     fontWeight: "700",
   },
@@ -384,7 +384,7 @@ const s = StyleSheet.create({
     color: colors.textSecondary,
     letterSpacing: 0.3,
   },
-  chipTextActive: { color: "#FFFFFF" },
+  chipTextActive: { color: colors.onPrimary },
 
   loadingWrap: {
     flexDirection: "row",
@@ -438,7 +438,7 @@ const s = StyleSheet.create({
   exploreBtnText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#FFFFFF",
+    color: colors.onPrimary,
   },
 
   emptyBox: {

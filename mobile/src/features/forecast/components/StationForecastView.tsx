@@ -20,10 +20,10 @@ import type { HookError } from "@/hooks";
 import {
   CONFIDENCE_COLORS,
   DIRECTION_COLORS,
-  formatIstShort,
   strengthLabel,
   confLevelLabel,
 } from "../utils/forecastHelpers";
+import { formatIstTimestamp } from "@/utils/timezone";
 
 interface StationForecastViewProps {
   selectedSlug: string;
@@ -104,7 +104,7 @@ export function StationForecastView({
               {selectedSlug?.split("-").pop()?.toUpperCase() ?? "—"}
             </Text>
             <Text style={styles.sectionSync}>
-              Last Sync: {formatIstShort(facts?.last_date ?? "")}
+              Last Sync: {formatIstTimestamp(facts?.last_date ?? "")}
             </Text>
           </View>
           <Text style={styles.stationName} numberOfLines={1} ellipsizeMode="tail">
@@ -208,7 +208,7 @@ export function StationForecastView({
               <View style={styles.anchorRow}>
                 <Text style={styles.anchorLabel}>Anchor GWL:</Text>
                 <Text style={styles.anchorValue}> {anchorGwl.toFixed(2)} mbgl</Text>
-                <Text style={styles.anchorTime}> {formatIstShort(anchorTime)}</Text>
+                <Text style={styles.anchorTime}> {formatIstTimestamp(anchorTime)}</Text>
               </View>
 
               <View style={styles.detailRow}>

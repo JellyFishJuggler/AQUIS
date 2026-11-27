@@ -79,7 +79,7 @@ export function ForecastStationPicker({
           >
             <View style={[styles.chipDot, { backgroundColor: colors.positive }]} />
             <Text style={styles.chipText}>Safe</Text>
-            <View style={[styles.chipCount, { backgroundColor: "#F1F5F9" }]}>
+            <View style={[styles.chipCount, { backgroundColor: colors.chipBg }]}>
               <Text style={styles.chipCountText}>{stationCounts.safe}</Text>
             </View>
           </TouchableOpacity>
@@ -89,7 +89,7 @@ export function ForecastStationPicker({
           >
             <View style={[styles.chipDot, { backgroundColor: colors.negative }]} />
             <Text style={styles.chipText}>Caution</Text>
-            <View style={[styles.chipCount, { backgroundColor: "#F1F5F9" }]}>
+            <View style={[styles.chipCount, { backgroundColor: colors.chipBg }]}>
               <Text style={styles.chipCountText}>{stationCounts.caution}</Text>
             </View>
           </TouchableOpacity>
