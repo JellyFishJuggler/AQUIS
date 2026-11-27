@@ -18,7 +18,7 @@ import {
   useStations,
 } from "../../lib/hooks";
 import { fetchStationFacts } from "../../lib/api";
-import BottomNavBar from "../../components/BottomNavBar";
+import BottomNav from "../../components/BottomNav";
 import { EmptyState } from "../../components/EmptyState";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -512,7 +512,7 @@ export default function StationDetailScreen() {
             )}
           </>
       </ScrollView>
-      <BottomNavBar />
+      <BottomNav />
     </View>
   );
 }

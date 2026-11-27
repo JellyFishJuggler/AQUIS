@@ -19,7 +19,7 @@ import {
   useStationSeries,
   useStations,
 } from "../../lib/hooks";
-import BottomNavBar from "../../components/BottomNavBar";
+import BottomNav from "../../components/BottomNav";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const { width: SCREEN_W } = Dimensions.get("window");
@@ -671,7 +671,7 @@ export default function DriversScreen() {
 
         <View style={{ height: 100 }} />
       </ScrollView>
-      <BottomNavBar />
+      <BottomNav />
     </View>
   );
 }
