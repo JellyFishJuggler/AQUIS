@@ -3,14 +3,14 @@ import { mockStationRows } from "./mocks/stationList";
 import { getMockStationFacts } from "./mocks/stationFacts";
 import { getMockForecast } from "./mocks/forecast";
 import { getMockAssistantResponse } from "./mocks/assistant";
-import type { StationRow, StationListItem, StationFacts } from "../types/station";
+import type { StationRow, StationListItem } from "../types/station";
 import type { ForecastResponse } from "../types/forecast";
 import type { AssistantRequest, AssistantResponse } from "../types/assistant";
 import type {
-  PaginatedResponse, MlStationListResponse, TrendResponse,
-  StationDetailResponse, StationSeriesResponse,
-  DistrictListResponse, DistrictDetailResponse,
-  FleetRecoveryResponse, FleetAlertsResponse, StationAlertsResponse,
+  MlStationListResponse,
+  StationDetailResponse,
+  StationSeriesResponse,
+  FleetAlertsResponse,
 } from "../types/api";
 
 const FETCH_TIMEOUT_MS = 30_000;
@@ -47,7 +47,7 @@ export class ApiRequestError extends Error {
 // ─── Normalizer ─────────────────────────────────────────────────────────
 // Translates raw DB columns (data-model.md stations table) into our
 // internal StationListItem shape. Both mock and live paths run through this.
-export function mapStationRow(row: StationRow): StationListItem {
+function mapStationRow(row: StationRow): StationListItem {
   return {
     id: row.id,
     station: row.station_name,
@@ -113,45 +113,6 @@ export async function postAssistantChat(
   });
 }
 
-// ─── Telemetry (GWL chart data) ────────────────────────────────────────
-// GET /telemetry/:stationId — numeric id, never external_station_id
-export async function fetchTelemetry(
-  stationId: number,
-  limit = 1000
-): Promise<PaginatedResponse<{ observed_at: string; groundwater_level: number }>> {
-  if (USE_MOCKS) return { meta: { total: 0, limit, offset: 0 }, data: [] };
-  return apiFetch(`/telemetry/${stationId}?limit=${limit}`);
-}
-
-// ─── Trends ─────────────────────────────────────────────────────────────
-// GET /trends/:stationId — numeric id
-export async function fetchTrend(stationId: number): Promise<TrendResponse> {
-  if (USE_MOCKS) {
-    return {
-      station_id: stationId,
-      mann_kendall: {
-        s_statistic: 142,
-        z_score: 1.873421,
-        p_value: 0.060934,
-        direction: "no trend",
-        significant: false,
-        n: 2190,
-        variance: 5234.6667,
-      },
-      sens_slope: {
-        slope: 0.00000032,
-        intercept: -3.0142,
-        slope_per_year: 0.0101,
-        predicted_start: -3.0142,
-        predicted_end: -2.9031,
-        n_slopes: 2406555,
-      },
-      observation_count: 2190,
-    };
-  }
-  return apiFetch(`/trends/${stationId}`);
-}
-
 // ─── Station series (6h GWL + drivers) ─────────────────────────────
 // GET /stations/<slug>/series
 export async function fetchStationSeries(
@@ -165,33 +126,6 @@ export async function fetchStationSeries(
   if (opts?.limit) params.set("limit", String(opts.limit));
   const qs = params.toString();
   return apiFetch<StationSeriesResponse>(`/stations/${slug}/series${qs ? `?${qs}` : ""}`);
-}
-
-// ─── Station alerts ────────────────────────────────────────────────
-// GET /stations/<slug>/alerts
-export async function fetchStationAlerts(slug: string, n?: number): Promise<StationAlertsResponse> {
-  const qs = n ? `?n=${n}` : "";
-  return apiFetch<StationAlertsResponse>(`/stations/${slug}/alerts${qs}`);
-}
-
-// ─── District list ─────────────────────────────────────────────────
-// GET /districts
-export async function fetchDistrictList(limit?: number): Promise<DistrictListResponse> {
-  const qs = limit ? `?limit=${limit}` : "";
-  return apiFetch<DistrictListResponse>(`/districts${qs}`);
-}
-
-// ─── District detail ───────────────────────────────────────────────
-// GET /districts/<name>
-export async function fetchDistrictDetail(name: string): Promise<DistrictDetailResponse> {
-  return apiFetch<DistrictDetailResponse>(`/districts/${encodeURIComponent(name)}`);
-}
-
-// ─── Fleet recovery ────────────────────────────────────────────────
-// GET /fleet/recovery
-export async function fetchFleetRecovery(limit?: number): Promise<FleetRecoveryResponse> {
-  const qs = limit ? `?limit=${limit}` : "";
-  return apiFetch<FleetRecoveryResponse>(`/fleet/recovery${qs}`);
 }
 
 // ─── Fleet alerts ──────────────────────────────────────────────────

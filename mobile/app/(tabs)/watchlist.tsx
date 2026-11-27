@@ -25,7 +25,6 @@ export default function WatchlistScreen() {
   const router = useRouter();
   const { data: stations, loading, error, refetch } = useStations();
   const [refreshing, setRefreshing] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
   const [sortMode, setSortMode] = useState<"latest" | "name" | "district">("latest");
   const [selectedDistrict, setSelectedDistrict] = useState<string | null>(null);
   const [userName, setUserName] = useState("Researcher");
@@ -52,20 +51,11 @@ export default function WatchlistScreen() {
     if (selectedDistrict) {
       list = list.filter((s) => s.district === selectedDistrict);
     }
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      list = list.filter(
-        (s) =>
-          s.station.toLowerCase().includes(q) ||
-          s.district.toLowerCase().includes(q) ||
-          (s.slug ?? "").toLowerCase().includes(q)
-      );
-    }
     if (sortMode === "name") list.sort((a, b) => a.station.localeCompare(b.station));
     else if (sortMode === "district") list.sort((a, b) => a.district.localeCompare(b.district) || a.station.localeCompare(b.station));
     else list.sort((a, b) => (b.last_ts ?? "").localeCompare(a.last_ts ?? ""));
     return list;
-  }, [stations, searchQuery, sortMode, selectedDistrict]);
+  }, [stations, sortMode, selectedDistrict]);
 
   const stationCount = filtered.length;
   const initials = userName.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);

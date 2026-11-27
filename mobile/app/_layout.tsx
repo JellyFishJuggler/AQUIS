@@ -28,12 +28,6 @@ export default function RootLayout() {
     );
   }
 
-  const initialRoute = !onboardingState.complete
-    ? "onboarding/name"
-    : onboardingState.persona === "public"
-    ? "public-placeholder"
-    : "(tabs)";
-
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <Stack

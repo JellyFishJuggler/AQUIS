@@ -4,13 +4,6 @@ import type {
 } from "../../types/forecast";
 import { ApiRequestError } from "../api";
 
-// Coverage mock: ~600 stations have models, ~545 scored per cycle.
-// No pre-filter flag exists — must attempt forecast and handle error gracefully.
-const FORECASTABLE_SLUGS = new Set([
-  "ramchhitoni-sahawar-up-011",
-  "primary-school-ashadh",
-]);
-
 // ---------------------------------------------------------------------------
 // Mock trajectory generation — matches ml/_trajectory.py trajectory_forecast()
 // 120 points, 6-hourly, h=1..120 (30 days)

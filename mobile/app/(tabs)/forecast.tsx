@@ -1,5 +1,4 @@
 import { ForecastChart } from "../../components/ForecastChart";
-import Svg, { Polyline, Polygon, Line, G, Rect, Circle, Text as SvgText, Defs, LinearGradient, Stop } from "react-native-svg";
 import React, { useState, useMemo, useEffect } from "react";
 import {
   View,
@@ -11,7 +10,6 @@ import {
   StatusBar,
   ActivityIndicator,
   FlatList,
-  Dimensions,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import {
@@ -24,7 +22,6 @@ import { colors, typography } from "../../theme/colors";
 import {
   spacing,
   radii,
-  elevation,
   BOTTOM_NAV_CLEARANCE,
 } from "../../theme/spacing";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -73,13 +70,6 @@ function formatIstShort(iso: string): string {
   }
 }
 
-function pValLabel(p: number): string {
-  if (p < 0.001) return "strong";
-  if (p < 0.01) return "moderate";
-  if (p < 0.05) return "notable";
-  return "weak";
-}
-
 function strengthLabel(corr: number): string {
   const abs = Math.abs(corr);
   if (abs >= 0.6) return "strong";
@@ -95,25 +85,6 @@ function confLevelLabel(forecast: any): string {
   if (u < 0.3) return "HIGH";
   if (u < 0.6) return "DIRECTIONAL";
   return "LOW";
-}
-
-// ─── Continuous Forecast Chart (Delegates to ForecastChart) ───────────────
-function TrajectoryChart({
-  trajectory,
-  anchor,
-  stationName,
-}: {
-  trajectory: any[];
-  anchor: number;
-  stationName?: string;
-}) {
-  return (
-    <ForecastChart
-      trajectory={trajectory}
-      anchor={anchor}
-      stationName={stationName}
-    />
-  );
 }
 
 // ─── Main Forecast Tab Screen ───────────────────────────────────────────
@@ -591,7 +562,7 @@ export default function ForecastTabScreen() {
                   )}
                 </View>
                 {hasForecastData ? (
-                  <TrajectoryChart
+                  <ForecastChart
                     trajectory={trajectory}
                     anchor={anchorGwl}
                     stationName={station?.station}
@@ -954,55 +925,6 @@ const fcStyles = StyleSheet.create({
   },
   tabBtnTextActive: {
     color: colors.onPrimary,
-  },
-
-  // Header
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingTop: 52,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-    backgroundColor: "rgba(255,255,255,0.92)",
-    ...elevation.low,
-  },
-  headerLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  logoBox: {
-    width: 32,
-    height: 32,
-    borderRadius: radii.md,
-    backgroundColor: colors.primary,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  logoIcon: { fontSize: 16 },
-  brandText: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: colors.primary,
-    letterSpacing: 0.5,
-  },
-  headerRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-  },
-  basinDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.positive,
-  },
-  basinText: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    letterSpacing: 0.04,
   },
 
   // Search
