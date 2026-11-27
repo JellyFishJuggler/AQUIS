@@ -10,15 +10,17 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import Svg, { Polyline, Line, G, Rect, Text as SvgText } from "react-native-svg";
-import { colors, typography } from "../../theme/colors";
-import { spacing, radii, BOTTOM_NAV_CLEARANCE } from "../../theme/spacing";
+import { colors, typography } from "@/constants/colors";
+import { spacing, radii, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import {
   useStationFactsBySlug,
   useStationSeries,
   useStations,
-} from "../../lib/hooks";
-import BottomNav from "../../components/BottomNav";
+} from "@/hooks";
+import BottomNav from "@/components/ui/BottomNav";
+import { DRIVER_CONFIG, type DriverInfo } from "@/features/drivers/constants/driverConfig";
+import { getPairedData } from "@/features/drivers/utils/driverMath";
+import { DriverZScoreChart } from "@/features/drivers/components/DriverZScoreChart";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const { width: SCREEN_W } = Dimensions.get("window");
@@ -26,259 +28,6 @@ const { width: SCREEN_W } = Dimensions.get("window");
 const CHART_HORIZONTAL_PADDING = 16;
 const CHART_WIDTH = SCREEN_W - CHART_HORIZONTAL_PADDING * 2;
 const CHART_HEIGHT = 140;
-const CHART_PADDING = { top: 16, right: 12, bottom: 20, left: 12 };
-
-const DRIVER_CONFIG: Record<
-  string,
-  { label: string; description: string; unit: string; color: string }
-> = {
-  rain: {
-    label: "Rain Accumulation",
-    description: "Rainfall (mm) vs Aquifer GWL (mbgl)",
-    unit: "mm",
-    color: "#3B82F6",
-  },
-  temp: {
-    label: "Air Temperature",
-    description: "Ambient temperature (\u00B0C) vs Aquifer GWL",
-    unit: "\u00B0C",
-    color: "#EF4444",
-  },
-  river_level: {
-    label: "River Stage",
-    description: "River water level (m) vs Aquifer GWL",
-    unit: "m",
-    color: "#0EA5E9",
-  },
-  humidity: {
-    label: "Relative Humidity",
-    description: "Ambient vapor (%) vs Aquifer GWL",
-    unit: "%",
-    color: "#8B5CF6",
-  },
-  solar: {
-    label: "Solar Radiation",
-    description: "MODIS Surface (MJ/m\u00B2/day) vs Aquifer GWL",
-    unit: "MJ/m\u00B2/d",
-    color: "#F59E0B",
-  },
-  wind_speed: {
-    label: "Surface Wind Speed",
-    description: "Anemometer (km/h) vs Aquifer GWL",
-    unit: "km/h",
-    color: "#6366F1",
-  },
-  pressure: {
-    label: "Barometric Pressure",
-    description: "Atmospheric head (hPa) vs Aquifer GWL",
-    unit: "hPa",
-    color: "#14B8A6",
-  },
-  canal_level: {
-    label: "Canal Water Level",
-    description: "Canal feeder level (m) vs Aquifer GWL",
-    unit: "m",
-    color: "#06B6D4",
-  },
-};
-
-interface DriverInfo {
-  key: string;
-  label: string;
-  description: string;
-  unit: string;
-  color: string;
-  pairedCount: number;
-  corr: number | null;
-  pValue: number | null;
-  n: number | null;
-}
-
-interface PairedPoint {
-  time: string;
-  ts: number;
-  gwl: number;
-  driver: number;
-}
-
-function mean(arr: number[]): number {
-  if (arr.length === 0) return 0;
-  return arr.reduce((a, b) => a + b, 0) / arr.length;
-}
-
-function stddev(arr: number[]): number {
-  if (arr.length < 2) return 1;
-  const m = mean(arr);
-  const variance =
-    arr.reduce((sum, v) => sum + (v - m) * (v - m), 0) / (arr.length - 1);
-  return Math.sqrt(variance) || 1;
-}
-
-function zScoreNormalize(values: number[]): number[] {
-  const m = mean(values);
-  const s = stddev(values);
-  if (s === 0) return values.map(() => 0);
-  return values.map((v) => (v - m) / s);
-}
-
-function getPairedData(
-  points: any[],
-  driverKey: string
-): PairedPoint[] {
-  const paired: PairedPoint[] = [];
-  for (const pt of points) {
-    const gwl = pt.gwl;
-    const drv = pt[driverKey];
-    if (
-      gwl != null &&
-      typeof gwl === "number" &&
-      !isNaN(gwl) &&
-      drv != null &&
-      typeof drv === "number" &&
-      !isNaN(drv)
-    ) {
-      const ts = new Date(pt.time).getTime();
-      if (!isNaN(ts)) {
-        paired.push({ time: pt.time, ts, gwl, driver: drv });
-      }
-    }
-  }
-  paired.sort((a, b) => a.ts - b.ts);
-  return paired;
-}
-
-function SvgLineChart({
-  pairedData,
-  driverColor,
-  chartWidth,
-  chartHeight,
-}: {
-  pairedData: PairedPoint[];
-  driverColor: string;
-  chartWidth: number;
-  chartHeight: number;
-}) {
-  const padding = CHART_PADDING;
-  const plotW = chartWidth - padding.left - padding.right;
-  const plotH = chartHeight - padding.top - padding.bottom;
-
-  const gwlValues = pairedData.map((p) => p.gwl);
-  const drvValues = pairedData.map((p) => p.driver);
-
-  const gwlZ = zScoreNormalize(gwlValues);
-  const drvZ = zScoreNormalize(drvValues);
-
-  const allZ = [...gwlZ, ...drvZ];
-  const zMin = Math.min(...allZ);
-  const zMax = Math.max(...allZ);
-  const zRange = zMax - zMin || 1;
-  const zPad = zRange * 0.05;
-  const yMin = zMin - zPad;
-  const yMax = zMax + zPad;
-  const yRange = yMax - yMin;
-
-  const n = pairedData.length;
-
-  const gwlPoints = gwlZ.map((z, i) => {
-    const x = padding.left + (i / Math.max(n - 1, 1)) * plotW;
-    const y = padding.top + ((yMax - z) / yRange) * plotH;
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
-
-  const drvPoints = drvZ.map((z, i) => {
-    const x = padding.left + (i / Math.max(n - 1, 1)) * plotW;
-    const y = padding.top + ((yMax - z) / yRange) * plotH;
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
-
-  const gridLines = [0, 1, 2, 3, 4].map((i) => {
-    const y = padding.top + (i / 4) * plotH;
-    const zVal = yMax - (i / 4) * yRange;
-    return { y, label: zVal.toFixed(1) };
-  });
-
-  return (
-    <Svg width={chartWidth} height={chartHeight}>
-      {gridLines.map((gl, i) => (
-        <G key={i}>
-          <Line
-            x1={padding.left}
-            y1={gl.y}
-            x2={chartWidth - padding.right}
-            y2={gl.y}
-            stroke={colors.border}
-            strokeWidth={0.5}
-            opacity={0.4}
-          />
-          <SvgText
-            x={padding.left - 2}
-            y={gl.y + 3}
-            fontSize={8}
-            fill={colors.textMuted}
-            textAnchor="end"
-          >
-            {gl.label}
-          </SvgText>
-        </G>
-      ))}
-
-      <Polyline
-        points={gwlPoints.join(" ")}
-        fill="none"
-        stroke={colors.primary}
-        strokeWidth={1.5}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-
-      <Polyline
-        points={drvPoints.join(" ")}
-        fill="none"
-        stroke={driverColor}
-        strokeWidth={1.5}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-
-      {n <= 60 &&
-        gwlZ.map((z, i) => {
-          const x = padding.left + (i / Math.max(n - 1, 1)) * plotW;
-          const y = padding.top + ((yMax - z) / yRange) * plotH;
-          return (
-            <G key={`gd-${i}`}>
-              <Rect
-                x={x - 2}
-                y={y - 2}
-                width={4}
-                height={4}
-                rx={2}
-                fill={colors.primary}
-              />
-            </G>
-          );
-        })}
-
-      {n <= 60 &&
-        drvZ.map((z, i) => {
-          const x = padding.left + (i / Math.max(n - 1, 1)) * plotW;
-          const y = padding.top + ((yMax - z) / yRange) * plotH;
-          return (
-            <G key={`dd-${i}`}>
-              <Rect
-                x={x - 2}
-                y={y - 2}
-                width={4}
-                height={4}
-                rx={2}
-                fill={driverColor}
-              />
-            </G>
-          );
-        })}
-    </Svg>
-  );
-}
-
 export default function DriversScreen() {
   const insets = useSafeAreaInsets();
   const { slug } = useLocalSearchParams<{ slug: string }>();
@@ -579,7 +328,7 @@ export default function DriversScreen() {
                 </View>
 
                 <View style={s.chartContainer}>
-                  <SvgLineChart
+                  <DriverZScoreChart
                     pairedData={paired}
                     driverColor={driver.color}
                     chartWidth={CHART_WIDTH - spacing.lg * 2}

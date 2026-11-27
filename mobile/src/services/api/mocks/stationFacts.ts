@@ -1,5 +1,5 @@
-import type { StationFacts } from "../../types/station";
-import { ApiRequestError } from "../api";
+import type { StationFacts } from "@/types/station";
+import { ApiRequestError } from "../index";
 
 // Keys are numeric Postgres PK ids, matching StationListItem.id
 // §10.4 + §10.7 prompt template fields

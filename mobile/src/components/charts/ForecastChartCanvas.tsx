@@ -13,7 +13,7 @@ import Svg, {
   Stop,
   ClipPath,
 } from "react-native-svg";
-import { colors } from "../theme/colors";
+import { colors } from "@/constants/colors";
 
 export interface ForecastDataPoint {
   day: number;

@@ -1,9 +1,9 @@
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet, StatusBar } from "react-native";
 import { useRouter } from "expo-router";
-import { colors, typography } from "../theme/colors";
-import { spacing, radii } from "../theme/spacing";
-import { saveOnboardingPersona } from "../lib/onboarding";
+import { colors, typography } from "@/constants/colors";
+import { spacing, radii } from "@/constants/spacing";
+import { saveOnboardingPersona } from "@/utils/onboarding";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function PublicPlaceholderScreen() {

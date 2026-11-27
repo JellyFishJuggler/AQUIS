@@ -2,8 +2,8 @@ import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { useRouter, usePathname } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { colors } from "../theme/colors";
-import { spacing, radii, elevation } from "../theme/spacing";
+import { colors } from "@/constants/colors";
+import { spacing, radii, elevation } from "@/constants/spacing";
 import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 
 const TABS = [

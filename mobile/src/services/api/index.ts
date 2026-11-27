@@ -1,17 +1,17 @@
-import { API_BASE, USE_MOCKS } from "./env";
+import { API_BASE, USE_MOCKS } from "@/constants/env";
 import { mockStationRows } from "./mocks/stationList";
 import { getMockStationFacts } from "./mocks/stationFacts";
 import { getMockForecast } from "./mocks/forecast";
 import { getMockAssistantResponse } from "./mocks/assistant";
-import type { StationRow, StationListItem } from "../types/station";
-import type { ForecastResponse } from "../types/forecast";
-import type { AssistantRequest, AssistantResponse } from "../types/assistant";
+import type { StationRow, StationListItem } from "@/types/station";
+import type { ForecastResponse } from "@/types/forecast";
+import type { AssistantRequest, AssistantResponse } from "@/types/assistant";
 import type {
   MlStationListResponse,
   StationDetailResponse,
   StationSeriesResponse,
   FleetAlertsResponse,
-} from "../types/api";
+} from "@/types/api";
 
 const FETCH_TIMEOUT_MS = 30_000;
 

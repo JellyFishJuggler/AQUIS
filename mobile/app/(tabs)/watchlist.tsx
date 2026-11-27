@@ -11,12 +11,12 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useStations } from "../../lib/hooks";
-import { colors, typography } from "../../theme/colors";
-import { spacing, radii, BOTTOM_NAV_CLEARANCE } from "../../theme/spacing";
-import { EmptyState } from "../../components/EmptyState";
+import { useStations } from "@/hooks";
+import { colors, typography } from "@/constants/colors";
+import { spacing, radii, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { StationListItem } from "../../types/station";
+import type { StationListItem } from "@/types/station";
 
 const STORAGE_KEY_NAME = "aquis_user_name";
 

@@ -2,8 +2,8 @@ import React, { useEffect, useState } from "react";
 import { Stack } from "expo-router";
 import { ActivityIndicator, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { colors } from "../theme/colors";
-import { getOnboardingState } from "../lib/onboarding";
+import { colors } from "@/constants/colors";
+import { getOnboardingState } from "@/utils/onboarding";
 
 export default function RootLayout() {
   const [onboardingState, setOnboardingState] = useState<{

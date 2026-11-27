@@ -1,7 +1,7 @@
 import React from "react";
 import { View, Text, ActivityIndicator, TouchableOpacity, StyleSheet } from "react-native";
-import { colors, typography } from "../theme/colors";
-import { spacing, radii } from "../theme/spacing";
+import { colors, typography } from "@/constants/colors";
+import { spacing, radii } from "@/constants/spacing";
 
 interface EmptyStateProps {
   title: string;

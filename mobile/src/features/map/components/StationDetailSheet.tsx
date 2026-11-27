@@ -7,11 +7,11 @@ import {
   Dimensions,
   ScrollView,
 } from "react-native";
-import { colors, typography } from "../theme/colors";
-import { spacing, radii, elevation } from "../theme/spacing";
-import { useStationSeries } from "../lib/hooks";
-import type { StationDetailResponse } from "../types/api";
-import type { ForecastResponse } from "../types/forecast";
+import { colors, typography } from "@/constants/colors";
+import { spacing, radii, elevation } from "@/constants/spacing";
+import { useStationSeries } from "@/hooks";
+import type { StationDetailResponse } from "@/types/api";
+import type { ForecastResponse } from "@/types/forecast";
 
 const { height: SCREEN_H } = Dimensions.get("window");
 
