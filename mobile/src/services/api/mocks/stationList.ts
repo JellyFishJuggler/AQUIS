@@ -1,4 +1,4 @@
-import type { StationRow } from "../../types/station";
+import type { StationRow } from "@/types/station";
 
 // Raw DB shape — matches data-model.md stations table exactly
 // GET /stations returns these literal column names, no shaping layer

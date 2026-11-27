@@ -3,14 +3,14 @@ import {
   fetchStationList, fetchStationFacts, fetchForecast,
   fetchStationSeries, fetchFleetAlerts,
   ApiRequestError,
-} from "../lib/api";
-import type { StationListItem } from "../types/station";
-import type { ForecastResponse } from "../types/forecast";
+} from "@/services/api";
+import type { StationListItem } from "@/types/station";
+import type { ForecastResponse } from "@/types/forecast";
 import type {
   StationDetailResponse, StationSeriesResponse,
   FleetAlertsResponse,
-} from "../types/api";
-import type { ApiError } from "../types/assistant";
+} from "@/types/api";
+import type { ApiError } from "@/types/assistant";
 
 export interface HookError {
   status: number;

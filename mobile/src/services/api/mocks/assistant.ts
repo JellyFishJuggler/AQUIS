@@ -1,4 +1,4 @@
-import type { AssistantResponse } from "../../types/assistant";
+import type { AssistantResponse } from "@/types/assistant";
 
 // ml-build-spec §10.9 — request/response format
 // "Is level rising?" for Ramchhitoni Sahawar (UP-011)

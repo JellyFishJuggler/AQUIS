@@ -19,8 +19,8 @@ import {
   Easing,
 } from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
-import { colors } from "../theme/colors";
-import { spacing, radii, elevation } from "../theme/spacing";
+import { colors } from "@/constants/colors";
+import { spacing, radii, elevation } from "@/constants/spacing";
 import {
   ForecastChartCanvas,
   ForecastDataPoint,

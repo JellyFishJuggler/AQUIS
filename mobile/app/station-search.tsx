@@ -10,11 +10,11 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
-import { useStations } from "../lib/hooks";
-import { setPendingSlug } from "../lib/pendingSlug";
-import { colors, typography } from "../theme/colors";
-import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "../theme/spacing";
-import type { StationListItem } from "../types/station";
+import { useStations } from "@/hooks";
+import { setPendingSlug } from "@/utils/pendingSlug";
+import { colors, typography } from "@/constants/colors";
+import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
+import type { StationListItem } from "@/types/station";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 function fuzzyMatch(text: string, query: string): boolean {
