@@ -13,10 +13,14 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { colors, typography } from "@/constants/colors";
 import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import {
+  useApiHealth,
+  useFleetForecasts,
+  useForecast,
   useStationFactsBySlug,
   useStationSeries,
   useStations,
 } from "@/hooks";
+import { resolveStationSheetState } from "@/features/map/utils/telemetry";
 import BottomNav from "@/components/ui/BottomNav";
 import { DRIVER_CONFIG, type DriverInfo } from "@/features/drivers/constants/driverConfig";
 import { getPairedData } from "@/features/drivers/utils/driverMath";
@@ -44,12 +48,33 @@ export default function DriversScreen() {
   const [activeFilter, setActiveFilter] = useState<"all" | string>("all");
 
   const { data: stations } = useStations();
+  const { data: healthData } = useApiHealth();
+  const { data: fleetData } = useFleetForecasts(2000);
   const { data: facts, loading: factsLoading } = useStationFactsBySlug(
     slug ?? null
   );
+  const { data: forecast } = useForecast(slug ?? null);
   const { data: series, loading: seriesLoading } = useStationSeries(
     slug ?? null,
     { limit: 500 }
+  );
+
+  const fleetItem = useMemo(
+    () => (slug ? fleetData?.forecasts?.find((f) => f.slug === slug) : undefined),
+    [fleetData, slug]
+  );
+
+  const datasetLast = healthData?.dataset_last ?? fleetData?.generated_at ?? null;
+  const resolved = useMemo(
+    () =>
+      resolveStationSheetState({
+        fleetItem,
+        stationDetail: facts,
+        forecast,
+        recentSeries: seriesLoading ? null : series?.points ?? [],
+        datasetLast,
+      }),
+    [fleetItem, facts, forecast, series, seriesLoading, datasetLast]
   );
 
   const station = useMemo(
@@ -113,10 +138,13 @@ export default function DriversScreen() {
       ? driversWithData
       : driversWithData.filter((d) => d.key === activeFilter);
 
-  const level = facts?.last ?? 0;
-  const change30d = facts?.forecast?.change_30d_pred ?? null;
-  const day30Pred = facts?.forecast?.day30_pred ?? null;
-  const hasForecast = day30Pred != null;
+  const signedLevel = resolved.effectiveRawGwl ?? facts?.last ?? 0;
+  const level = -Math.abs(signedLevel);
+  const signedDay30 =
+    resolved.day30Depth != null ? -Math.abs(resolved.day30Depth) : null;
+  const change30d =
+    signedDay30 != null ? signedDay30 - level : (resolved.change30d ?? null);
+  const hasForecast = resolved.forecastAvailable && signedDay30 != null;
 
   const isLoading = factsLoading || seriesLoading;
 
