@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, typography } from "@/constants/colors";
 import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import { classifyDepthMbgl } from "@/features/map/utils/severity";
+import type { ReconciledMapEntry } from "@/features/map/hooks/useReconciledFleet";
 import type { StationListItem } from "@/types/station";
 import type { FleetForecastItem } from "@/types/api";
 
@@ -25,6 +26,7 @@ interface ForecastStationPickerProps {
   searchQuery: string;
   onSearchChange: (q: string) => void;
   fleetMap: Map<string, FleetForecastItem>;
+  reconciledMap: Record<string, ReconciledMapEntry>;
   onSelectStation: (slug: string) => void;
 }
 
@@ -36,6 +38,7 @@ export function ForecastStationPicker({
   searchQuery,
   onSearchChange,
   fleetMap,
+  reconciledMap,
   onSelectStation,
 }: ForecastStationPickerProps) {
   const insets = useSafeAreaInsets();
@@ -109,9 +112,10 @@ export function ForecastStationPicker({
         keyExtractor={(item) => item.slug ?? `${item.district}-${item.station}`}
         keyboardShouldPersistTaps="handled"
         renderItem={({ item: s }) => {
+          const reconciled = s.slug ? reconciledMap[s.slug] : undefined;
           const fleet = s.slug ? fleetMap.get(s.slug) : undefined;
-          const rawLast = fleet?.anchor ?? null;
-          const severity = classifyDepthMbgl(rawLast);
+          const severity =
+            reconciled?.severity ?? classifyDepthMbgl(fleet?.anchor ?? null);
           const day30Pred = fleet?.q50_level ?? null;
           const predDepth =
             day30Pred != null && Number.isFinite(day30Pred)

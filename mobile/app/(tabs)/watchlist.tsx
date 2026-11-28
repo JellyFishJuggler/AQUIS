@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import {
   View,
   Text,
+  TextInput,
   FlatList,
   TouchableOpacity,
   StyleSheet,
@@ -11,23 +12,24 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { useStations, useFleetForecasts } from "@/hooks";
+import { useApiHealth, useStations, useFleetForecasts } from "@/hooks";
 import { getStoredUserName } from "@/utils/onboarding";
 import { colors, typography } from "@/constants/colors";
 import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { classifyDepthMbgl } from "@/features/map/utils/severity";
+import { useReconciledFleet } from "@/features/map/hooks/useReconciledFleet";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { StationListItem } from "@/types/station";
-import type { FleetForecastItem } from "@/types/api";
 
 export default function WatchlistScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { data: stations, loading, error, refetch } = useStations();
+  const { data: healthData } = useApiHealth();
   const { data: fleetData } = useFleetForecasts(2000);
   const [refreshing, setRefreshing] = useState(false);
-  const [sortMode, setSortMode] = useState<"latest" | "name" | "district">("latest");
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedDistrict, setSelectedDistrict] = useState<string | null>(null);
   const [userName, setUserName] = useState("Explorer");
 
@@ -37,8 +39,16 @@ export default function WatchlistScreen() {
     });
   }, []);
 
+  const datasetLast = healthData?.dataset_last ?? fleetData?.generated_at ?? null;
+  const { reconciledMap } = useReconciledFleet({
+    stations,
+    fleetForecasts: fleetData?.forecasts ?? [],
+    datasetLast,
+    pauseScan: false,
+  });
+
   const fleetMap = useMemo(() => {
-    const m = new Map<string, FleetForecastItem>();
+    const m = new Map<string, (typeof fleetData extends { forecasts: (infer T)[] } | null ? T : never)>();
     for (const item of fleetData?.forecasts ?? []) {
       if (item.slug) m.set(item.slug, item);
     }
@@ -61,15 +71,18 @@ export default function WatchlistScreen() {
     if (selectedDistrict) {
       list = list.filter((s) => s.district === selectedDistrict);
     }
-    if (sortMode === "name") list.sort((a, b) => a.station.localeCompare(b.station));
-    else if (sortMode === "district")
-      list.sort(
-        (a, b) =>
-          a.district.localeCompare(b.district) || a.station.localeCompare(b.station)
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      list = list.filter(
+        (s) =>
+          s.station.toLowerCase().includes(q) ||
+          s.district.toLowerCase().includes(q) ||
+          (s.slug ?? "").toLowerCase().includes(q)
       );
-    else list.sort((a, b) => (b.last_ts ?? "").localeCompare(a.last_ts ?? ""));
+    }
+    list.sort((a, b) => a.station.localeCompare(b.station));
     return list;
-  }, [stations, sortMode, selectedDistrict]);
+  }, [stations, searchQuery, selectedDistrict]);
 
   const stationCount = filtered.length;
   const initials =
@@ -116,12 +129,10 @@ export default function WatchlistScreen() {
   }
 
   const renderStationItem = ({ item }: { item: StationListItem }) => {
+    const reconciled = item.slug ? reconciledMap[item.slug] : undefined;
     const fleet = item.slug ? fleetMap.get(item.slug) : undefined;
-    const rawLevel = fleet?.anchor ?? null;
-    const severity = classifyDepthMbgl(rawLevel);
-    const depth = rawLevel != null && Number.isFinite(rawLevel) ? Math.abs(rawLevel) : null;
-    const change30d = fleet?.change_30d_m ?? null;
-    const isRising = change30d != null && change30d >= 0;
+    const severity =
+      reconciled?.severity ?? classifyDepthMbgl(fleet?.anchor ?? null);
 
     return (
       <TouchableOpacity
@@ -154,35 +165,6 @@ export default function WatchlistScreen() {
         </View>
 
         <View style={styles.stationFooter}>
-          <View style={styles.metricsGroup}>
-            <View style={styles.metricPill}>
-              <Text style={styles.metricLabel}>Depth</Text>
-              <Text style={styles.metricValue}>
-                {depth != null ? `${depth.toFixed(2)} mbgl` : "No data"}
-              </Text>
-            </View>
-            {change30d != null && Number.isFinite(change30d) && (
-              <View
-                style={[
-                  styles.trendPill,
-                  {
-                    backgroundColor: isRising ? colors.positiveBg : colors.negativeBg,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.trendText,
-                    { color: isRising ? colors.positiveText : colors.negativeText },
-                  ]}
-                >
-                  {change30d >= 0 ? "+" : ""}
-                  {change30d.toFixed(2)}m 30D
-                </Text>
-              </View>
-            )}
-          </View>
-
           <View style={styles.exploreBtn}>
             <Text style={styles.exploreBtnText}>Telemetry →</Text>
           </View>
@@ -204,32 +186,24 @@ export default function WatchlistScreen() {
       </View>
 
       <View style={styles.searchRow}>
-        <TouchableOpacity
-          style={styles.searchBar}
-          activeOpacity={0.7}
-          onPress={() => router.push("/station-search")}
-        >
+        <View style={styles.searchBar}>
           <Ionicons name="search" size={16} color={colors.textMuted} />
-          <Text style={styles.searchPlaceholder}>
-            Search stations, districts, or codes...
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.sortBtn}
-          onPress={() =>
-            setSortMode(
-              sortMode === "latest"
-                ? "name"
-                : sortMode === "name"
-                ? "district"
-                : "latest"
-            )
-          }
-        >
-          <Text style={styles.sortBtnText}>
-            {sortMode === "latest" ? "↕" : sortMode === "name" ? "A-Z" : "Dist"}
-          </Text>
-        </TouchableOpacity>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search stations, districts, or codes..."
+            placeholderTextColor={colors.textMuted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity
+              onPress={() => setSearchQuery("")}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+            </TouchableOpacity>
+          )}
+        </View>
       </View>
 
       <FlatList
@@ -268,6 +242,7 @@ export default function WatchlistScreen() {
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.slug ?? `station-${item.id}`}
+        keyboardShouldPersistTaps="handled"
         renderItem={renderStationItem}
         ListHeaderComponent={listHeader}
         ListEmptyComponent={
@@ -354,38 +329,27 @@ const styles = StyleSheet.create({
   },
   avatarText: { ...typography.labelSm, color: colors.onPrimary, fontWeight: "700" },
   searchRow: {
-    flexDirection: "row",
     paddingHorizontal: spacing.md,
-    gap: spacing.sm,
     marginBottom: spacing.md,
   },
   searchBar: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: colors.surface,
     borderRadius: 16,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
+    paddingVertical: spacing.xs + 1,
     gap: spacing.sm,
     borderWidth: 1,
     borderColor: colors.border,
     ...elevation.low,
   },
-  searchPlaceholder: { ...typography.body, color: colors.textMuted, flex: 1 },
-  sortBtn: {
-    minWidth: 44,
-    height: 44,
-    paddingHorizontal: spacing.sm,
-    borderRadius: 16,
-    backgroundColor: colors.surface,
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...elevation.low,
+  searchInput: {
+    flex: 1,
+    ...typography.body,
+    color: colors.textPrimary,
+    paddingVertical: spacing.sm,
   },
-  sortBtnText: { ...typography.labelSm, color: colors.textSecondary, fontWeight: "700" },
   chipRow: { paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.sm },
   districtChip: {
     paddingHorizontal: spacing.md,
@@ -434,34 +398,9 @@ const styles = StyleSheet.create({
   },
   stationFooter: {
     flexDirection: "row",
-    justifyContent: "space-between",
+    justifyContent: "flex-end",
     alignItems: "center",
-    gap: spacing.sm,
   },
-  metricsGroup: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-    flexWrap: "wrap",
-    flex: 1,
-  },
-  metricPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radii.full,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 4,
-  },
-  metricLabel: { fontSize: 10, color: colors.textMuted, fontWeight: "600" },
-  metricValue: { fontSize: 11, color: colors.textPrimary, fontWeight: "700" },
-  trendPill: {
-    borderRadius: radii.full,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 4,
-  },
-  trendText: { fontSize: 10, fontWeight: "700" },
   exploreBtn: {
     backgroundColor: colors.primaryLight,
     borderRadius: radii.full,

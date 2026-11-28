@@ -81,7 +81,7 @@ export default function AssistantScreen() {
           (s.slug ?? "").toLowerCase().includes(q)
       );
     }
-    return list;
+    return list.sort((a, b) => a.station.localeCompare(b.station));
   }, [allStations, searchQuery, selectedDistrict]);
 
   const {

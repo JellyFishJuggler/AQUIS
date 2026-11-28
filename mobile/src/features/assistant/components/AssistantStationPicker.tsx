@@ -46,13 +46,6 @@ export function AssistantStationPicker({
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <>
-            <View style={styles.introCard}>
-              <Text style={styles.introTitle}>Select a Monitoring Station</Text>
-              <Text style={styles.introSubtitle}>
-                Ask AQUIS AI about groundwater trends, 30-day forecasts,
-                district comparisons, and environmental drivers.
-              </Text>
-            </View>
             <View style={styles.searchRow}>
               <View style={styles.searchBar}>
                 <Ionicons name="search" size={16} color={colors.textMuted} />

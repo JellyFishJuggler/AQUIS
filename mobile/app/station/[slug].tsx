@@ -151,13 +151,9 @@ export default function StationDetailScreen() {
 
   const districtCtx = facts?.district_context;
   const districtMedianSigned = districtCtx?.median ?? facts?.district_median ?? 0;
-  const districtMedian = Math.abs(districtMedianSigned);
+  const districtMedian = districtRank?.medianDepth ?? Math.abs(districtMedianSigned);
   const diffFromMedian = level - districtMedian;
   const isDeeperThanMedian = diffFromMedian > 0;
-  const absMin = Math.abs(districtCtx?.min_level ?? 0);
-  const absMax = Math.abs(districtCtx?.max_level ?? 1);
-  const shallowest = Math.min(absMin, absMax);
-  const deepest = Math.max(absMin, absMax);
 
   return (
     <View style={styles.screen}>
@@ -368,31 +364,9 @@ export default function StationDetailScreen() {
                   {Math.abs(diffFromMedian).toFixed(2)} m{" "}
                   {isDeeperThanMedian ? "deeper" : "shallower"}
                 </Text>{" "}
-                than {facts?.district ?? "district"} median ({districtMedian.toFixed(1)} m) across{" "}
-                {districtCtx.n_stations} stations.
+                than {facts?.district ?? "district"} median ({districtMedian.toFixed(2)} m) across{" "}
+                {districtRank?.total ?? districtCtx.n_stations} stations.
               </Text>
-
-              <View style={styles.depthBar}>
-                <Text style={styles.depthLabel}>
-                  Shallowest: {shallowest.toFixed(1)}m
-                </Text>
-                <Text style={styles.depthMedian}>
-                  Median: {districtMedian.toFixed(1)}m
-                </Text>
-                <Text style={styles.depthLabel}>
-                  Deepest: {deepest.toFixed(1)}m
-                </Text>
-              </View>
-
-              <View style={styles.clusterRow}>
-                <Text style={styles.clusterLabel}>
-                  Regional Cluster{"\n"}Depth
-                </Text>
-                <Text style={styles.clusterValue}>
-                  Station: {level.toFixed(2)} mbgl (
-                  {isDeeperThanMedian ? "Deeper than Median" : "Shallower than Median"})
-                </Text>
-              </View>
             </View>
           )}
         </>
