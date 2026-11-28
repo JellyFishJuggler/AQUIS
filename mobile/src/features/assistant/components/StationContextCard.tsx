@@ -39,7 +39,7 @@ export function StationContextCard({
 
   const rawLast = resolved.effectiveRawGwl ?? facts.last;
   const hasDepth = rawLast != null && Number.isFinite(rawLast);
-  const depth = hasDepth ? Math.abs(rawLast) : null;
+  const depth = hasDepth ? -Math.abs(rawLast) : null;
   const severity = classifyDepthMbgl(rawLast);
 
   const rawDay30 =
@@ -47,7 +47,7 @@ export function StationContextCard({
     forecast?.trajectory_30d?.level ??
     (Number.isFinite(facts.forecast?.day30_pred) ? facts.forecast?.day30_pred : null);
   const day30Depth =
-    rawDay30 != null && Number.isFinite(rawDay30) ? Math.abs(rawDay30) : null;
+    rawDay30 != null && Number.isFinite(rawDay30) ? -Math.abs(rawDay30) : null;
 
   const diff =
     day30Depth != null && depth != null ? day30Depth - depth : null;

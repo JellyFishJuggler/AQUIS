@@ -191,9 +191,13 @@ export default function StationDetailSheet({
     ? `Last reading: ${formattedSyncDate}`
     : "Live telemetry";
 
-  const isRising = resolved.directionLabel === "rising";
-  const isDeclining = resolved.directionLabel === "declining";
-  const changeVal = resolved.change30d ?? 0;
+  const signedLevel = -Math.abs(level);
+  const signedDay30 =
+    resolved.day30Depth != null ? -Math.abs(resolved.day30Depth) : null;
+  const changeVal =
+    signedDay30 != null ? signedDay30 - signedLevel : (resolved.change30d ?? 0);
+  const isRising = changeVal >= 0;
+  const isDeclining = changeVal < -0.01;
   const changeLabel = changeVal >= 0 ? `+${changeVal.toFixed(2)}` : changeVal.toFixed(2);
   const fcAnchorShort = safeFormatIstShort(resolved.forecastAnchorTime);
 
@@ -268,7 +272,7 @@ export default function StationDetailSheet({
               </View>
             </View>
             <Text style={styles.kpiValueContainer}>
-              <Text style={styles.kpiValue}>{level.toFixed(2)}</Text>
+              <Text style={styles.kpiValue}>{signedLevel.toFixed(2)}</Text>
               <Text style={styles.kpiUnit}> mbgl</Text>
             </Text>
             <Text style={[styles.kpiSub, { color: severity.textColor }]} numberOfLines={1}>
@@ -301,11 +305,11 @@ export default function StationDetailSheet({
                 }
               />
             </View>
-            {resolved.forecastAvailable && resolved.day30Depth != null ? (
+            {resolved.forecastAvailable && signedDay30 != null ? (
               <>
                 <Text style={styles.kpiValueContainer}>
                   <Text style={[styles.kpiValue, { color: colors.primary }]}>
-                    {resolved.day30Depth.toFixed(2)}
+                    {signedDay30.toFixed(2)}
                   </Text>
                   <Text style={[styles.kpiUnit, { color: colors.primary }]}> mbgl</Text>
                 </Text>

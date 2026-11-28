@@ -95,16 +95,25 @@ export function RealSeriesChart({ slug }: { slug: string | null }) {
         const ratio = i / (tickCount - 1);
         const val = yMinV + ratio * ySpanV;
         const yPos = PAD.top + ratio * pH;
-        yTs.push({ y: yPos, label: `${val.toFixed(decimals)}` });
+        yTs.push({ y: yPos, label: (-val).toFixed(decimals) });
       }
 
-      // X-axis ticks - evenly spaced date labels (5-6 labels)
-      const labelCount = Math.min(6, Math.max(2, Math.floor(pW / 60)));
+      // X-axis ticks - evenly spaced by time (so dense clusters don't repeat months)
+      const labelCount = Math.min(5, Math.max(2, Math.floor(pW / 68)));
       const xTs: { x: number; label: string }[] = [];
+      const firstMs = new Date(points[0].time.includes("T") ? points[0].time : points[0].time.replace(" ", "T")).getTime();
+      const lastMs = new Date(points[points.length - 1].time.includes("T") ? points[points.length - 1].time : points[points.length - 1].time.replace(" ", "T")).getTime();
+      const hasValidTimeSpan = Number.isFinite(firstMs) && Number.isFinite(lastMs) && lastMs > firstMs;
       for (let i = 0; i < labelCount; i++) {
-        const idx = Math.round((i / (labelCount - 1)) * (points.length - 1));
-        const x = PAD.left + (idx / Math.max(points.length - 1, 1)) * pW;
-        xTs.push({ x, label: formatMonthDay(points[idx].time) });
+        const ratio = i / (labelCount - 1);
+        const x = PAD.left + ratio * pW;
+        if (hasValidTimeSpan) {
+          const tsIso = new Date(firstMs + ratio * (lastMs - firstMs)).toISOString();
+          xTs.push({ x, label: formatMonthDay(tsIso) });
+        } else {
+          const idx = Math.round(ratio * (points.length - 1));
+          xTs.push({ x, label: formatMonthDay(points[idx].time) });
+        }
       }
 
       return {
@@ -117,12 +126,12 @@ export function RealSeriesChart({ slug }: { slug: string | null }) {
 
   const trend = useMemo(() => {
     if (points.length < 2) return { delta: 0, text: "—", color: colors.textMuted };
-    const first = points[0].value;
-    const last = points[points.length - 1].value;
+    const first = -points[0].value;
+    const last = -points[points.length - 1].value;
     const d = last - first;
     if (Math.abs(d) < 0.01) return { delta: d, text: "Steady", color: colors.textMuted };
-    if (d > 0) return { delta: d, text: `+${d.toFixed(2)}m deeper`, color: colors.negative };
-    return { delta: d, text: `${d.toFixed(2)}m shallower`, color: colors.positive };
+    if (d < 0) return { delta: d, text: `${d.toFixed(2)}m`, color: colors.negative };
+    return { delta: d, text: `+${d.toFixed(2)}m`, color: colors.positive };
   }, [points]);
 
   if (loading) {
@@ -310,7 +319,7 @@ export function RealSeriesChart({ slug }: { slug: string | null }) {
                   fill={colors.onPrimary}
                   textAnchor="middle"
                 >
-                  {coords[coords.length - 1].pt.value.toFixed(2)}m
+                  {(-coords[coords.length - 1].pt.value).toFixed(2)}m
                 </SvgText>
               </G>
             )}
@@ -321,19 +330,19 @@ export function RealSeriesChart({ slug }: { slug: string | null }) {
       {/* Stats row */}
       <View style={styles.statsRow}>
         <View style={styles.statItem}>
-          <Text style={styles.statLabel}>Min Depth</Text>
-          <Text style={styles.statValue}>{yMin.toFixed(2)}m</Text>
+          <Text style={styles.statLabel}>Shallowest</Text>
+          <Text style={styles.statValue}>{(-yMin).toFixed(2)}m</Text>
         </View>
         <View style={styles.statDivider} />
         <View style={styles.statItem}>
-          <Text style={styles.statLabel}>Max Depth</Text>
-          <Text style={styles.statValue}>{yMax.toFixed(2)}m</Text>
+          <Text style={styles.statLabel}>Deepest</Text>
+          <Text style={styles.statValue}>{(-yMax).toFixed(2)}m</Text>
         </View>
         <View style={styles.statDivider} />
         <View style={styles.statItem}>
           <Text style={styles.statLabel}>Latest</Text>
           <Text style={[styles.statValue, { color: colors.primary }]}>
-            {points[points.length - 1].value.toFixed(2)}m
+            {(-points[points.length - 1].value).toFixed(2)}m
           </Text>
         </View>
       </View>

@@ -10,10 +10,10 @@ export function SpatialDispersionCard({
   facts: NonNullable<AssistantResponse["facts"]>;
 }) {
   const hasLast = facts.last != null && Number.isFinite(facts.last);
-  const stationDepth = hasLast ? Math.abs(facts.last) : null;
+  const stationDepth = hasLast ? -Math.abs(facts.last) : null;
   const rawMedian = facts.district_context?.median ?? facts.district_median;
   const districtMedian =
-    rawMedian != null && Number.isFinite(rawMedian) ? Math.abs(rawMedian) : null;
+    rawMedian != null && Number.isFinite(rawMedian) ? -Math.abs(rawMedian) : null;
 
   const topDriver = facts.drivers?.[0];
   const correlation = topDriver?.corr ?? null;
@@ -56,7 +56,7 @@ export function SpatialDispersionCard({
               styles.pill,
               {
                 backgroundColor:
-                  diff <= 0 ? colors.positiveBg : colors.warningBg,
+                  diff >= 0 ? colors.positiveBg : colors.warningBg,
               },
             ]}
           >
@@ -64,11 +64,11 @@ export function SpatialDispersionCard({
               style={[
                 styles.pillText,
                 {
-                  color: diff <= 0 ? colors.positiveText : colors.warningText,
+                  color: diff >= 0 ? colors.positiveText : colors.warningText,
                 },
               ]}
             >
-              {Math.abs(diff).toFixed(2)}m {diff <= 0 ? "shallower" : "deeper"}{" "}
+              {Math.abs(diff).toFixed(2)}m {diff >= 0 ? "shallower" : "deeper"}{" "}
               than median
             </Text>
           </View>
