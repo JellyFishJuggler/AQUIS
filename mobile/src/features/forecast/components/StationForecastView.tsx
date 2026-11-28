@@ -9,6 +9,8 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import { setPendingSlug } from "@/utils/pendingSlug";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ForecastChart } from "@/components/charts/ForecastChart";
 import { colors } from "@/constants/colors";
@@ -124,6 +126,19 @@ export function StationForecastView({
               <Text style={styles.backArrow}>←</Text>
             </TouchableOpacity>
             <Text style={styles.topTitle}>30-Day Forecast</Text>
+            {selectedSlug ? (
+              <TouchableOpacity
+                style={styles.assistantCircleBtn}
+                activeOpacity={0.75}
+                accessibilityLabel="Open ML Assistant for this station"
+                onPress={() => {
+                  setPendingSlug(selectedSlug);
+                  router.push("/(tabs)/assistant");
+                }}
+              >
+                <Ionicons name="sparkles" size={17} color={colors.onPrimary} />
+              </TouchableOpacity>
+            ) : null}
           </View>
         </View>
 
@@ -352,6 +367,15 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: colors.textPrimary,
     flex: 1,
+  },
+  assistantCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.primary,
+    justifyContent: "center",
+    alignItems: "center",
+    ...elevation.low,
   },
   tabsRow: {
     flexDirection: "row",

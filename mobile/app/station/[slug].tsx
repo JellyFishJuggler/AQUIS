@@ -327,7 +327,16 @@ export default function StationDetailScreen() {
             </View>
           </View>
 
-          <RealSeriesChart slug={slug ?? null} />
+          {resolved.forecastAvailable ? (
+            <RealSeriesChart slug={slug ?? null} />
+          ) : (
+            <View style={styles.benchmarkCard}>
+              <Text style={styles.benchmarkTitle}>Telemetry Graph Unavailable</Text>
+              <Text style={styles.benchmarkCompare}>
+                Recent telemetry updates from the government monitoring server are not available for this station yet.
+              </Text>
+            </View>
+          )}
 
           <TouchableOpacity
             style={styles.driverBtn}

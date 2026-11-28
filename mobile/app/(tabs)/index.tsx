@@ -362,12 +362,11 @@ export default function MapHomeScreen() {
       setLoadingDetail(true);
       showSheet();
 
-      const { from, to } = computeWindowDates(datasetLast);
       try {
         const [detailRes, fcRes, seriesRes] = await Promise.allSettled([
           fetchStationFacts(slug),
           fetchForecast(slug),
-          fetchStationSeries(slug, { drivers: ["rain"], from, to, limit: 300 }),
+          fetchStationSeries(slug, { drivers: ["rain"], limit: 500 }),
         ]);
 
         if (activeTapId.current !== tapId) return;
