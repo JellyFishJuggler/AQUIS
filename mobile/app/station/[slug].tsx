@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { colors, typography } from "@/constants/colors";
-import { spacing, radii, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
+import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import {
   useApiHealth,
   useFleetForecasts,
@@ -121,15 +121,15 @@ export default function StationDetailScreen() {
           barStyle="dark-content"
           backgroundColor={colors.background}
         />
-        <View
-          style={[styles.topBar, { paddingTop: insets.top + spacing.sm }]}
-        >
+        <View style={{ paddingTop: insets.top + spacing.xs, paddingBottom: spacing.xs }}>
+          <View style={styles.topBar}>
           <TouchableOpacity
             onPress={() => router.back()}
             style={styles.backBtn}
           >
             <Text style={styles.backArrow}>←</Text>
           </TouchableOpacity>
+          </View>
         </View>
         <EmptyState
           title={error.status === 404 ? "Station not found" : "Station unavailable"}
@@ -151,8 +151,10 @@ export default function StationDetailScreen() {
   const direction = resolved.directionLabel ?? "stable";
   const isRising = direction === "rising";
   const isDeclining = direction === "declining";
-  const scarcity = !resolved.hasLiveTelemetry
-    ? "Offline Archive"
+  const scarcity = !resolved.hasWaterData
+    ? "No Data"
+    : resolved.isDelayedFeed
+    ? "Delayed Sync"
     : facts?.precautions?.[0]?.level === "watch"
     ? "Watch"
     : "Safe";
@@ -175,9 +177,8 @@ export default function StationDetailScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <View
-          style={[styles.topBar, { paddingTop: insets.top + spacing.sm }]}
-        >
+        <View style={{ paddingTop: insets.top + spacing.xs, paddingBottom: spacing.xs }}>
+          <View style={styles.topBar}>
           <TouchableOpacity
             onPress={() => router.back()}
             style={styles.backBtn}
@@ -185,10 +186,13 @@ export default function StationDetailScreen() {
             <Text style={styles.backArrow}>←</Text>
           </TouchableOpacity>
           <Text style={styles.topTitle}>
-            {resolved.hasLiveTelemetry
-              ? "Live Telemetry Analysis"
-              : "Historical Station Archive"}
+            {!resolved.hasWaterData
+              ? "Station Offline"
+              : resolved.isDelayedFeed
+              ? "Station Archive & Telemetry"
+              : "Live Telemetry Analysis"}
           </Text>
+        </View>
         </View>
 
         <View style={styles.headerSection}>
@@ -196,12 +200,15 @@ export default function StationDetailScreen() {
             <Text
               style={[
                 styles.headerEyebrowText,
-                !resolved.hasLiveTelemetry && { color: colors.severityInactiveText },
+                !resolved.hasWaterData && { color: colors.severityInactiveText },
+                resolved.isDelayedFeed && { color: colors.warningDeep },
               ]}
             >
-              {resolved.hasLiveTelemetry
-                ? `LIVE TELEMETRY · ${resolved.severity.label.toUpperCase()} (${resolved.severity.rangeLabel})`
-                : "GOV TELEMETRY OFFLINE · HISTORICAL ARCHIVE"}
+              {!resolved.hasWaterData
+                ? "NO WATER-LEVEL DATA"
+                : resolved.isDelayedFeed
+                ? `DELAYED SYNC · ${resolved.severity.label.toUpperCase()} (${resolved.severity.rangeLabel})`
+                : `LIVE TELEMETRY · ${resolved.severity.label.toUpperCase()} (${resolved.severity.rangeLabel})`}
             </Text>
           </View>
           <Text style={styles.stationName} numberOfLines={1} ellipsizeMode="tail">
@@ -473,16 +480,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: 20,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.medium,
   },
   backBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassTintBlue,
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorderSubtle,
   },
   backArrow: {
     fontSize: 16,

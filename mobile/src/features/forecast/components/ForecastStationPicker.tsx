@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, typography } from "@/constants/colors";
-import { spacing, radii, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
+import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import type { StationListItem } from "@/types/station";
 
 interface ForecastStationPickerProps {
@@ -39,10 +39,12 @@ export function ForecastStationPicker({
     <View style={styles.screen}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.background} />
 
-      <View style={[styles.topBar, { paddingTop: insets.top + spacing.sm }]}>
-        <View style={styles.headerSection}>
-          <Text style={styles.topTitle}>30-Day Forecast</Text>
-          <Text style={styles.headerSubtitle}>Select a station to view forecast</Text>
+      <View style={{ paddingTop: insets.top + spacing.xs }}>
+        <View style={styles.topBar}>
+          <View style={styles.headerSection}>
+            <Text style={styles.topTitle}>30-Day Forecast</Text>
+            <Text style={styles.headerSubtitle}>Select a station to view forecast</Text>
+          </View>
         </View>
       </View>
 
@@ -132,32 +134,40 @@ const styles = StyleSheet.create({
   topBar: {
     flexDirection: "row",
     alignItems: "center",
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.md,
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
+    paddingVertical: spacing.md,
+    borderRadius: 20,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
     gap: spacing.sm,
+    ...elevation.medium,
   },
   topTitle: {
     fontSize: 18,
-    fontWeight: "600",
+    fontWeight: "700",
     color: colors.textPrimary,
-    flex: 1,
   },
   headerSection: { flex: 1 },
   headerSubtitle: {
-    fontSize: 13,
+    fontSize: 12,
     color: colors.textSecondary,
     marginTop: 2,
   },
-  searchRow: { paddingHorizontal: spacing.lg, marginBottom: spacing.md },
+  searchRow: { paddingHorizontal: spacing.md, marginBottom: spacing.sm },
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.surface,
-    borderRadius: radii.md,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 16,
     paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 1,
     gap: spacing.sm,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
+    ...elevation.low,
   },
   searchIcon: { fontSize: 14 },
   searchInput: {

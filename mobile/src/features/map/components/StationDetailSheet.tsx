@@ -14,7 +14,7 @@ import { spacing, radii, elevation } from "@/constants/spacing";
 import type { FleetForecastItem, StationDetailResponse } from "@/types/api";
 import type { ForecastResponse } from "@/types/forecast";
 import type { StationListItem } from "@/types/station";
-import { formatIstDate, formatRelativeTime } from "@/utils/timezone";
+import { formatIstDate, formatIstShort } from "@/utils/timezone";
 import {
   parseApiTimestampMs,
   resolveStationSheetState,
@@ -42,6 +42,13 @@ function safeFormatIstDate(iso: string | null): string {
   const ms = parseApiTimestampMs(iso);
   if (ms == null) return iso;
   return formatIstDate(new Date(ms).toISOString());
+}
+
+function safeFormatIstShort(iso: string | null): string {
+  if (!iso) return "";
+  const ms = parseApiTimestampMs(iso);
+  if (ms == null) return "";
+  return formatIstShort(new Date(ms).toISOString());
 }
 
 export default function StationDetailSheet({
@@ -73,8 +80,8 @@ export default function StationDetailSheet({
     [fleetItem, station, forecast, recentSeries, datasetLast]
   );
 
-  // Wait cleanly while fetching telemetry + series so active stations never flash "Offline"
-  if (loading && recentSeries === null) {
+  // Wait cleanly while initial station verification runs
+  if (loading && recentSeries === null && !station && !fleetItem) {
     return (
       <View style={styles.sheetLoading}>
         <View style={styles.handle} />
@@ -83,7 +90,7 @@ export default function StationDetailSheet({
             <ActivityIndicator size="small" color={colors.primary} />
             <View>
               <Text style={styles.sheetTitle}>{stationName}</Text>
-              <Text style={styles.syncSubtitle}>Verifying live gov telemetry & series...</Text>
+              <Text style={styles.syncSubtitle}>Loading station telemetry & forecast...</Text>
             </View>
           </View>
           <TouchableOpacity
@@ -99,17 +106,8 @@ export default function StationDetailSheet({
     );
   }
 
-  // ── Offline / Outdated Government Station View ──────────────────────────────
-  if (!resolved.hasLiveTelemetry || resolved.effectiveRawGwl == null) {
-    const formattedLastDate = safeFormatIstDate(resolved.effectiveLastDate);
-    const ms = parseApiTimestampMs(resolved.effectiveLastDate);
-    const ageLabel =
-      resolved.ageDays != null
-        ? `${resolved.ageDays} days old`
-        : ms != null
-        ? formatRelativeTime(new Date(ms))
-        : null;
-
+  // ── Truly Offline / Zero Water-Level Data View ─────────────────────────────
+  if (!resolved.hasWaterData || resolved.effectiveRawGwl == null) {
     return (
       <View style={[styles.sheet, styles.sheetInactive]}>
         <View style={styles.handle} />
@@ -137,7 +135,7 @@ export default function StationDetailSheet({
         <View style={styles.inactiveBadgeRow}>
           <View style={styles.inactiveBadge}>
             <View style={styles.inactiveDashDot} />
-            <Text style={styles.inactiveBadgeText}>GOV TELEMETRY NOT UPDATED</Text>
+            <Text style={styles.inactiveBadgeText}>NO WATER-LEVEL DATA</Text>
           </View>
         </View>
 
@@ -156,30 +154,10 @@ export default function StationDetailSheet({
             style={{ marginTop: 1 }}
           />
           <View style={{ flex: 1, gap: 4 }}>
-            <Text style={styles.noticeTitle}>No recent government server updates</Text>
+            <Text style={styles.noticeTitle}>No valid groundwater readings returned</Text>
             <Text style={styles.noticeBody}>
-              This monitoring station has not received recent valid readings from the government
-              (NWIC) telemetry feed. Live severity scoring and 30-day forecasting are paused until
-              fresh readings resume.
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.archiveMetaCard}>
-          <View style={styles.archiveMetaItem}>
-            <Text style={styles.archiveMetaLabel}>LAST RECORDED LEVEL</Text>
-            <Text style={styles.archiveMetaVal}>
-              {resolved.effectiveRawGwl != null
-                ? `${Math.abs(resolved.effectiveRawGwl).toFixed(2)} mbgl`
-                : "Unavailable"}
-            </Text>
-          </View>
-          <View style={styles.archiveDivider} />
-          <View style={styles.archiveMetaItem}>
-            <Text style={styles.archiveMetaLabel}>LAST GOV UPDATE</Text>
-            <Text style={styles.archiveMetaVal}>
-              {formattedLastDate}
-              {ageLabel ? ` (${ageLabel})` : ""}
+              This station does not currently have valid groundwater level measurements from the
+              government telemetry feed.
             </Text>
           </View>
         </View>
@@ -188,17 +166,12 @@ export default function StationDetailSheet({
           <TouchableOpacity style={styles.dismissBtn} onPress={onClose} activeOpacity={0.75}>
             <Text style={styles.dismissBtnText}>Dismiss</Text>
           </TouchableOpacity>
-          {resolved.nObs > 0 && (
-            <TouchableOpacity style={styles.archiveBtn} onPress={onMoreInfo} activeOpacity={0.8}>
-              <Text style={styles.archiveBtnText}>Historical Archive →</Text>
-            </TouchableOpacity>
-          )}
         </View>
       </View>
     );
   }
 
-  // ── Live Station View (With or Without ML Forecast) ─────────────────────────
+  // ── Categorized Station View (Live or Delayed-Feed with Real Water Data) ───
   const level = Math.abs(resolved.effectiveRawGwl);
   const { severity } = resolved;
 
@@ -211,14 +184,18 @@ export default function StationDetailSheet({
       ? "Shallower than median"
       : "Deeper than median";
 
-  const syncText = resolved.effectiveLastDate
-    ? `Last reading: ${safeFormatIstDate(resolved.effectiveLastDate)}`
+  const formattedSyncDate = safeFormatIstDate(resolved.effectiveLastDate);
+  const syncText = resolved.isDelayedFeed
+    ? `Delayed sync · ${formattedSyncDate}${resolved.ageDays != null ? ` (${resolved.ageDays}d old)` : ""}`
+    : resolved.effectiveLastDate
+    ? `Last reading: ${formattedSyncDate}`
     : "Live telemetry";
 
   const isRising = resolved.directionLabel === "rising";
   const isDeclining = resolved.directionLabel === "declining";
   const changeVal = resolved.change30d ?? 0;
   const changeLabel = changeVal >= 0 ? `+${changeVal.toFixed(2)}` : changeVal.toFixed(2);
+  const fcAnchorShort = safeFormatIstShort(resolved.forecastAnchorTime);
 
   return (
     <View style={styles.sheet}>
@@ -234,7 +211,14 @@ export default function StationDetailSheet({
               <Ionicons name="water" size={18} color={severity.color} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.sheetTitle}>Groundwater Status</Text>
+              <View style={styles.sheetTitleRow}>
+                <Text style={styles.sheetTitle}>Groundwater Status</Text>
+                {resolved.isDelayedFeed && (
+                  <View style={styles.delayedTag}>
+                    <Text style={styles.delayedTagText}>Delayed Feed</Text>
+                  </View>
+                )}
+              </View>
               <Text style={styles.syncSubtitle} numberOfLines={1}>
                 {syncText}
               </Text>
@@ -342,7 +326,13 @@ export default function StationDetailSheet({
                   </Text>
                   <Text style={styles.forecastSubText}>
                     {" "}
-                    {isRising ? "recovery" : isDeclining ? "decline" : "steady"}
+                    {resolved.isDelayedFeed && fcAnchorShort
+                      ? `from ${fcAnchorShort}`
+                      : isRising
+                      ? "recovery"
+                      : isDeclining
+                      ? "decline"
+                      : "steady"}
                   </Text>
                 </Text>
               </>
@@ -374,7 +364,14 @@ export default function StationDetailSheet({
             </View>
           )}
 
-        <StationMiniChart chartWindow={resolved.chartWindow} accentColor={severity.color} />
+        {loading && !resolved.chartWindow ? (
+          <View style={styles.chartLoadingCard}>
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text style={styles.chartLoadingText}>Loading cleaned 7-day trend...</Text>
+          </View>
+        ) : (
+          <StationMiniChart chartWindow={resolved.chartWindow} accentColor={severity.color} />
+        )}
 
         <TouchableOpacity style={styles.ctaButton} activeOpacity={0.8} onPress={onMoreInfo}>
           <Text style={styles.ctaText}>Open Full Station Analysis</Text>
@@ -455,10 +452,29 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  sheetTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs + 2,
+  },
   sheetTitle: {
     fontSize: 15,
     fontWeight: "700",
     color: colors.textPrimary,
+  },
+  delayedTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: radii.full,
+    backgroundColor: colors.warningBg,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+  },
+  delayedTagText: {
+    fontSize: 9,
+    fontWeight: "700",
+    color: colors.warningText,
+    letterSpacing: 0.3,
   },
   syncSubtitle: {
     fontSize: 11,
@@ -566,37 +582,6 @@ const styles = StyleSheet.create({
     color: colors.warningText,
     opacity: 0.9,
   },
-  archiveMetaCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.8)",
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 16,
-    padding: spacing.md,
-    marginBottom: spacing.md,
-  },
-  archiveMetaItem: {
-    flex: 1,
-    gap: 3,
-  },
-  archiveDivider: {
-    width: 1,
-    height: 32,
-    backgroundColor: colors.border,
-    marginHorizontal: spacing.md,
-  },
-  archiveMetaLabel: {
-    fontSize: 9.5,
-    fontWeight: "700",
-    color: colors.textMuted,
-    letterSpacing: 0.5,
-  },
-  archiveMetaVal: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: colors.textPrimary,
-  },
   inactiveActions: {
     flexDirection: "row",
     gap: spacing.sm + 2,
@@ -614,19 +599,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: colors.textSecondary,
   },
-  archiveBtn: {
-    flex: 1.4,
-    height: 46,
-    borderRadius: 14,
-    backgroundColor: colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  archiveBtnText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: colors.onPrimary,
-  },
   twoCards: {
     flexDirection: "row",
     gap: spacing.md,
@@ -634,11 +606,11 @@ const styles = StyleSheet.create({
   },
   kpiCard: {
     flex: 1,
-    backgroundColor: "rgba(255, 255, 255, 0.72)",
+    backgroundColor: "rgba(255, 255, 255, 0.78)",
     borderRadius: 18,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.9)",
+    borderColor: "rgba(255, 255, 255, 0.92)",
   },
   kpiCardForecast: {
     backgroundColor: colors.glassTintBlue,
@@ -741,6 +713,23 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: colors.onPrimary,
     letterSpacing: 0.5,
+  },
+  chartLoadingCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    backgroundColor: "rgba(255, 255, 255, 0.65)",
+    borderRadius: 16,
+    paddingVertical: spacing.lg,
+    marginBottom: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  chartLoadingText: {
+    fontSize: 12,
+    color: colors.textMuted,
+    fontWeight: "500",
   },
   ctaButton: {
     backgroundColor: colors.primary,

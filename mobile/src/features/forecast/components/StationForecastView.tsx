@@ -12,7 +12,7 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ForecastChart } from "@/components/charts/ForecastChart";
 import { colors } from "@/constants/colors";
-import { spacing, radii, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
+import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import type { StationDetailResponse } from "@/types/api";
 import type { ForecastResponse } from "@/types/forecast";
 import type { StationListItem } from "@/types/station";
@@ -90,11 +90,13 @@ export function StationForecastView({
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <View style={[styles.topBar, { paddingTop: insets.top + spacing.sm }]}>
-          <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-            <Text style={styles.backArrow}>←</Text>
-          </TouchableOpacity>
-          <Text style={styles.topTitle}>30-Day Forecast</Text>
+        <View style={{ paddingTop: insets.top + spacing.xs, paddingBottom: spacing.md }}>
+          <View style={styles.topBar}>
+            <TouchableOpacity onPress={onBack} style={styles.backBtn}>
+              <Text style={styles.backArrow}>←</Text>
+            </TouchableOpacity>
+            <Text style={styles.topTitle}>30-Day Forecast</Text>
+          </View>
         </View>
 
         <View style={{ paddingHorizontal: spacing.lg, marginBottom: spacing.sm }}>
@@ -343,19 +345,25 @@ const styles = StyleSheet.create({
   topBar: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
+    marginHorizontal: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: 20,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
     gap: spacing.sm,
+    ...elevation.medium,
   },
   backBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassTintBlue,
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorderSubtle,
   },
   backArrow: { fontSize: 18, color: colors.textPrimary },
   topTitle: {

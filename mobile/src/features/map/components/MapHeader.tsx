@@ -1,14 +1,14 @@
 import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, typography } from "@/constants/colors";
 import { spacing, radii, elevation } from "@/constants/spacing";
 import { formatIstShort } from "@/utils/timezone";
 
 interface MapHeaderProps {
-  liveCount: number;
-  inactiveCount: number;
+  activeFeedCount: number;
+  delayedCount: number;
+  noDataCount: number;
   totalStations: number;
   datasetLast: string | null;
   loading: boolean;
@@ -21,8 +21,9 @@ interface MapHeaderProps {
 }
 
 export function MapHeader({
-  liveCount,
-  inactiveCount,
+  activeFeedCount,
+  delayedCount,
+  noDataCount,
   totalStations,
   datasetLast,
   loading,
@@ -33,8 +34,6 @@ export function MapHeader({
   onToggleLegend,
   onPressProfile,
 }: MapHeaderProps) {
-  const insets = useSafeAreaInsets();
-
   const statusColor = hasError
     ? colors.negative
     : loading
@@ -45,16 +44,20 @@ export function MapHeader({
   if (hasError) {
     subtitle = "Telemetry service offline";
   } else if (!loading && totalStations > 0) {
+    const baseCounts =
+      noDataCount > 0
+        ? `${activeFeedCount} Live · ${delayedCount} Delayed · ${noDataCount} Offline`
+        : `${activeFeedCount} Live · ${delayedCount} Delayed`;
     const syncText = syncProgress
       ? ` · Verifying ${syncProgress.done}/${syncProgress.total}`
       : datasetLast
       ? ` · Sync ${formatIstShort(datasetLast.replace(" ", "T"))}`
       : "";
-    subtitle = `${liveCount} Live · ${inactiveCount} Offline${syncText}`;
+    subtitle = `${baseCounts}${syncText}`;
   }
 
   return (
-    <View style={[styles.wrapper, { top: insets.top + spacing.xs }]}>
+    <View style={styles.wrapper}>
       <View style={styles.glassBar}>
         <View style={styles.left}>
           <View style={styles.logoBox}>
@@ -63,7 +66,15 @@ export function MapHeader({
           <View style={styles.titleBlock}>
             <View style={styles.brandRow}>
               <Text style={styles.brandText}>AQUIS</Text>
-              <View style={[styles.livePill, { borderColor: statusColor + "40", backgroundColor: statusColor + "14" }]}>
+              <View
+                style={[
+                  styles.livePill,
+                  {
+                    borderColor: statusColor + "40",
+                    backgroundColor: statusColor + "14",
+                  },
+                ]}
+              >
                 <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
                 <Text style={[styles.livePillText, { color: statusColor }]}>
                   {hasError ? "OFFLINE" : loading ? "SYNCING" : "LIVE"}
@@ -110,10 +121,7 @@ export function MapHeader({
 
 const styles = StyleSheet.create({
   wrapper: {
-    position: "absolute",
-    left: spacing.md,
-    right: spacing.md,
-    zIndex: 20,
+    paddingHorizontal: spacing.md,
   },
   glassBar: {
     flexDirection: "row",
@@ -125,23 +133,21 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm + 2,
     borderWidth: 1,
     borderColor: colors.glassBorder,
-    ...elevation.medium,
+    ...elevation.high,
   },
   left: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm + 2,
     flex: 1,
-    marginRight: spacing.sm,
   },
   logoBox: {
     width: 36,
     height: 36,
     borderRadius: 12,
     backgroundColor: colors.primary,
-    justifyContent: "center",
     alignItems: "center",
-    ...elevation.low,
+    justifyContent: "center",
   },
   titleBlock: {
     flex: 1,
@@ -150,22 +156,22 @@ const styles = StyleSheet.create({
   brandRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.sm,
+    gap: spacing.xs + 2,
   },
   brandText: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: "800",
     color: colors.textPrimary,
-    letterSpacing: 0.4,
+    letterSpacing: 0.6,
   },
   livePill: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: radii.full,
     borderWidth: 1,
+    gap: 4,
   },
   statusDot: {
     width: 6,
@@ -174,7 +180,7 @@ const styles = StyleSheet.create({
   },
   livePillText: {
     fontSize: 9,
-    fontWeight: "800",
+    fontWeight: "700",
     letterSpacing: 0.5,
   },
   subtitle: {
@@ -187,34 +193,33 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs + 2,
+    marginLeft: spacing.sm,
   },
   iconBtn: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: 12,
     backgroundColor: colors.glassTintBlue,
     borderWidth: 1,
     borderColor: colors.glassBorderSubtle,
-    justifyContent: "center",
     alignItems: "center",
+    justifyContent: "center",
   },
   iconBtnActive: {
     backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
   avatarBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: colors.primary,
-    justifyContent: "center",
     alignItems: "center",
-    borderWidth: 1.5,
-    borderColor: colors.glassBorder,
+    justifyContent: "center",
   },
   avatarText: {
-    fontSize: 13,
-    fontWeight: "800",
+    fontSize: 12,
+    fontWeight: "700",
     color: colors.onPrimary,
   },
 });

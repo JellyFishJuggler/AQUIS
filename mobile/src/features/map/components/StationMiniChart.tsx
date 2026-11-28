@@ -107,7 +107,15 @@ export function StationMiniChart({ chartWindow, accentColor = colors.primary }: 
     );
   }
 
-  const { windowDays, minDepth, maxDepth, deltaDepth, points } = chartWindow;
+  const {
+    windowDays,
+    rawObsCount,
+    isDailyAggregated,
+    minDepth,
+    maxDepth,
+    deltaDepth,
+    points,
+  } = chartWindow;
   const absDelta = Math.abs(deltaDepth);
   const deltaText =
     absDelta < 0.01
@@ -123,7 +131,9 @@ export function StationMiniChart({ chartWindow, accentColor = colors.primary }: 
     <View style={styles.wrapper}>
       <View style={styles.headerRow}>
         <Text style={styles.title}>
-          RECENT {windowDays}-DAY DEPTH ({points.length} obs)
+          {isDailyAggregated
+            ? `${windowDays}-DAY DAILY DEPTH (${points.length}d · ${rawObsCount} obs)`
+            : `RECENT ${windowDays}-DAY DEPTH (${points.length} obs)`}
         </Text>
         <View
           style={[

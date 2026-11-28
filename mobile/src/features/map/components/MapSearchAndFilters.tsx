@@ -8,7 +8,6 @@ import {
   StyleSheet,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, typography } from "@/constants/colors";
 import { spacing, radii, elevation } from "@/constants/spacing";
 import {
@@ -38,10 +37,8 @@ export function MapSearchAndFilters({
   totalCount,
   onResetView,
 }: MapSearchAndFiltersProps) {
-  const insets = useSafeAreaInsets();
-
   return (
-    <View style={[styles.container, { top: insets.top + 66 }]}>
+    <View style={styles.container}>
       <View style={styles.searchBar}>
         <Ionicons name="search" size={16} color={colors.textMuted} />
         <TextInput
@@ -142,11 +139,7 @@ export function MapSearchAndFilters({
 
 const styles = StyleSheet.create({
   container: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    zIndex: 18,
-    gap: spacing.xs + 2,
+    gap: spacing.sm,
   },
   searchBar: {
     marginHorizontal: spacing.md,

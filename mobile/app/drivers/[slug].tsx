@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { colors, typography } from "@/constants/colors";
-import { spacing, radii, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
+import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import {
   useStationFactsBySlug,
   useStationSeries,
@@ -110,7 +110,8 @@ export default function DriversScreen() {
           barStyle="dark-content"
           backgroundColor={colors.background}
         />
-        <View style={[s.topBar, { paddingTop: insets.top + spacing.sm }]}>
+        <View style={{ paddingTop: insets.top + spacing.xs, paddingBottom: spacing.md }}>
+          <View style={s.topBar}>
           <TouchableOpacity
             onPress={() => router.back()}
             style={s.backBtn}
@@ -118,7 +119,7 @@ export default function DriversScreen() {
             <Text style={s.backArrow}>←</Text>
           </TouchableOpacity>
         </View>
-        <View style={s.loadingBox}>
+        </View><View style={s.loadingBox}>
           <ActivityIndicator size="large" color={colors.primary} />
           <Text style={s.loadingText}>Loading driver data...</Text>
         </View>
@@ -133,14 +134,15 @@ export default function DriversScreen() {
           barStyle="dark-content"
           backgroundColor={colors.background}
         />
-        <View style={[s.topBar, { paddingTop: insets.top + spacing.sm }]}>
+        <View style={{ paddingTop: insets.top + spacing.xs, paddingBottom: spacing.md }}>
+          <View style={s.topBar}>
           <TouchableOpacity
             onPress={() => router.back()}
             style={s.backBtn}
           >
             <Text style={s.backArrow}>←</Text>
           </TouchableOpacity>
-          <Text style={s.topTitle}>Driver Analysis</Text>
+          <Text style={s.topTitle}>Driver Analysis</Text></View>
         </View>
         <View style={s.emptyBox}>
           <Text style={s.emptyTitle}>No driver data available</Text>
@@ -162,14 +164,15 @@ export default function DriversScreen() {
         contentContainerStyle={s.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        <View style={[s.topBar, { paddingTop: insets.top + spacing.sm }]}>
+        <View style={{ paddingTop: insets.top + spacing.xs, paddingBottom: spacing.md }}>
+          <View style={s.topBar}>
           <TouchableOpacity
             onPress={() => router.back()}
             style={s.backBtn}
           >
             <Text style={s.backArrow}>←</Text>
           </TouchableOpacity>
-          <Text style={s.topTitle}>Driver Analysis</Text>
+          <Text style={s.topTitle}>Driver Analysis</Text></View>
         </View>
 
         <View style={s.headerSection}>
@@ -431,7 +434,12 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    paddingTop: 52,
+    marginHorizontal: spacing.md,
+    borderRadius: 20,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.medium,
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.md,
   },

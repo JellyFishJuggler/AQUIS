@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { WebView } from "react-native-webview";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStations, useFleetForecasts, useApiHealth } from "@/hooks";
 import { fetchStationFacts, fetchForecast, fetchStationSeries } from "@/services/api";
 import { getStoredUserName } from "@/utils/onboarding";
@@ -28,11 +29,13 @@ import { useReconciledFleet } from "@/features/map/hooks/useReconciledFleet";
 import {
   STALE_AGE_DAYS,
   classifyFleetStation,
+  isFleetItemDelayed,
   type SeverityTier,
 } from "@/features/map/utils/severity";
 import {
   parseApiTimestampMs,
   resolveStationSheetState,
+  sanitizeRecentSeries,
   type SeriesPointRaw,
 } from "@/features/map/utils/telemetry";
 import type { FleetForecastItem, StationDetailResponse } from "@/types/api";
@@ -49,17 +52,18 @@ const EMPTY_COUNTS: Record<SeverityTier, number> = {
   inactive: 0,
 };
 
-function computeRecentWindowDates(datasetLast: string | null | undefined): {
+function computeWindowDates(endIso: string | null | undefined): {
   from: string;
   to: string;
 } {
-  const refMs = parseApiTimestampMs(datasetLast) ?? Date.now();
+  const refMs = parseApiTimestampMs(endIso) ?? Date.now();
   const toDate = new Date(refMs).toISOString().split("T")[0];
   const fromDate = new Date(refMs - STALE_AGE_DAYS * 86_400_000).toISOString().split("T")[0];
   return { from: fromDate, to: toDate };
 }
 
 export default function MapHomeScreen() {
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const webviewRef = useRef<WebView>(null);
 
@@ -154,20 +158,35 @@ export default function MapHomeScreen() {
         const severity = verified
           ? verified.severity
           : classifyFleetStation(fleetItem, datasetLast);
-        return { station: s, fleetItem, severity };
+        const isDelayed = verified
+          ? verified.isDelayedFeed
+          : isFleetItemDelayed(fleetItem, datasetLast);
+        return { station: s, fleetItem, severity, isDelayed };
       });
   }, [stations, fleetMap, reconciledMap, datasetLast]);
 
-  const severityCounts = useMemo(() => {
+  const { severityCounts, activeFeedCount, delayedCount, noDataCount } = useMemo(() => {
     const counts: Record<SeverityTier, number> = { ...EMPTY_COUNTS };
+    let liveFeed = 0;
+    let delayed = 0;
+    let noData = 0;
     for (const item of enrichedStations) {
       counts[item.severity.tier] += 1;
+      if (item.severity.tier === "inactive") {
+        noData += 1;
+      } else if (item.isDelayed) {
+        delayed += 1;
+      } else {
+        liveFeed += 1;
+      }
     }
-    return counts;
+    return {
+      severityCounts: counts,
+      activeFeedCount: liveFeed,
+      delayedCount: delayed,
+      noDataCount: noData,
+    };
   }, [enrichedStations]);
-
-  const liveCount = enrichedStations.length - severityCounts.inactive;
-  const inactiveCount = severityCounts.inactive;
 
   const filteredStations = useMemo(() => {
     let list = enrichedStations;
@@ -196,20 +215,43 @@ export default function MapHomeScreen() {
       setLoadingDetail(true);
       showSheet();
 
-      const { from, to } = computeRecentWindowDates(datasetLast);
+      const { from, to } = computeWindowDates(datasetLast);
       try {
         const [detailRes, fcRes, seriesRes] = await Promise.allSettled([
           fetchStationFacts(slug),
           fetchForecast(slug),
-          fetchStationSeries(slug, { from, to, limit: 300 }),
+          fetchStationSeries(slug, { drivers: ["rain"], from, to, limit: 300 }),
         ]);
 
         if (activeTapId.current !== tapId) return;
 
         const detailVal = detailRes.status === "fulfilled" ? detailRes.value : null;
         const fcVal = fcRes.status === "fulfilled" ? fcRes.value : null;
-        const seriesVal =
+        let seriesVal =
           seriesRes.status === "fulfilled" ? seriesRes.value.points ?? [] : [];
+
+        // Delayed-feed stations (>45d since datasetLast): fetch their own latest 45d series
+        if (sanitizeRecentSeries(seriesVal).length === 0) {
+          const fleetItem = fleetMap.get(slug);
+          const fallbackEnd = detailVal?.last_date ?? fleetItem?.anchor_time ?? null;
+          if (fallbackEnd) {
+            const histWin = computeWindowDates(fallbackEnd);
+            try {
+              const histRes = await fetchStationSeries(slug, {
+                drivers: ["rain"],
+                from: histWin.from,
+                to: histWin.to,
+                limit: 300,
+              });
+              if (activeTapId.current !== tapId) return;
+              if (histRes.points?.length) {
+                seriesVal = histRes.points;
+              }
+            } catch {
+              // Keep empty series if historical series request fails
+            }
+          }
+        }
 
         setStationDetail(detailVal);
         setStationForecast(fcVal);
@@ -359,29 +401,35 @@ export default function MapHomeScreen() {
         />
       </View>
 
-      <MapHeader
-        liveCount={liveCount}
-        inactiveCount={inactiveCount}
-        totalStations={enrichedStations.length}
-        datasetLast={datasetLast}
-        loading={stationsLoading || fleetLoading}
-        hasError={!!stationsError}
-        syncProgress={reconcileProgress}
-        userInitials={userInitials}
-        legendOpen={legendOpen}
-        onToggleLegend={() => setLegendOpen((v) => !v)}
-        onPressProfile={() => setLegendOpen(true)}
-      />
+      <View
+        style={[styles.topOverlay, { top: insets.top + spacing.xs }]}
+        pointerEvents="box-none"
+      >
+        <MapHeader
+          activeFeedCount={activeFeedCount}
+          delayedCount={delayedCount}
+          noDataCount={noDataCount}
+          totalStations={enrichedStations.length}
+          datasetLast={datasetLast}
+          loading={stationsLoading || fleetLoading}
+          hasError={!!stationsError}
+          syncProgress={reconcileProgress}
+          userInitials={userInitials}
+          legendOpen={legendOpen}
+          onToggleLegend={() => setLegendOpen((v) => !v)}
+          onPressProfile={() => setLegendOpen(true)}
+        />
 
-      <MapSearchAndFilters
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        activeFilter={activeFilter}
-        onFilterChange={setActiveFilter}
-        counts={severityCounts}
-        totalCount={enrichedStations.length}
-        onResetView={handleResetView}
-      />
+        <MapSearchAndFilters
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          activeFilter={activeFilter}
+          onFilterChange={setActiveFilter}
+          counts={severityCounts}
+          totalCount={enrichedStations.length}
+          onResetView={handleResetView}
+        />
+      </View>
 
       <SeverityLegendModal
         visible={legendOpen}
@@ -442,6 +490,13 @@ const styles = StyleSheet.create({
   mapFallbackText: {
     ...typography.body,
     color: colors.textMuted,
+  },
+  topOverlay: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    gap: spacing.md,
   },
   sheetContainer: {
     position: "absolute",
