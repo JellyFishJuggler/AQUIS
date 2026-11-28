@@ -58,7 +58,6 @@ export function StationForecastView({
   const level = facts?.last ?? 0;
   const forecastAny = forecast as any;
   const anchorGwl = Math.abs(forecastAny?.anchor_gwl ?? level);
-  const anchorTime = forecastAny?.anchor_time ?? facts?.last_date ?? "";
   const rawDay30Pred =
     forecast?.trajectory_30d?.level ?? facts?.forecast?.day30_pred ?? null;
   const day30Pred =
@@ -68,9 +67,6 @@ export function StationForecastView({
   const change30d = facts?.forecast?.change_30d_pred ?? 0;
   const direction = facts?.forecast?.direction ?? "stable";
   const isRising = direction === "expected rise" || direction === "rising";
-  const bandHalf = facts?.forecast?.band_half ?? 0;
-  const q05 = Math.abs(facts?.forecast?.q05_level ?? anchorGwl - bandHalf);
-  const q95 = Math.abs(facts?.forecast?.q95_level ?? anchorGwl + bandHalf);
   const trajectory = forecastAny?.trajectory ?? [];
   const confLevel = confLevelLabel(forecastAny);
   const confColor = CONFIDENCE_COLORS[confLevel] ?? colors.textMuted;
@@ -186,12 +182,6 @@ export function StationForecastView({
                 </View>
               )}
 
-              <View style={styles.anchorRow}>
-                <Text style={styles.anchorLabel}>Current Observed (Anchor):</Text>
-                <Text style={styles.anchorValue}> {anchorGwl.toFixed(2)} mbgl</Text>
-                <Text style={styles.anchorTime}> {formatIstTimestamp(anchorTime)}</Text>
-              </View>
-
               <View style={styles.detailRow}>
                 <View style={styles.detailCol}>
                   <Text style={styles.detailLabel}>Direction</Text>
@@ -250,18 +240,6 @@ export function StationForecastView({
                 </View>
               )}
             </View>
-
-            {day30Pred != null && (
-              <View style={styles.day30Card}>
-                <View style={styles.day30Top}>
-                  <View style={[styles.day30Dot, { backgroundColor: confColor }]} />
-                  <Text style={styles.day30Title}>Day 30: {day30Pred.toFixed(2)}m</Text>
-                </View>
-                <Text style={styles.day30Envelope}>
-                  90% Envelope: q05: {q05.toFixed(2)}m | q95: {q95.toFixed(2)}m
-                </Text>
-              </View>
-            )}
 
             {drivers.length > 0 && (
               <View style={styles.driversCard}>
