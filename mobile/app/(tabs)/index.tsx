@@ -15,6 +15,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStations, useFleetForecasts, useApiHealth } from "@/hooks";
 import { fetchStationFacts, fetchForecast, fetchStationSeries } from "@/services/api";
 import { getStoredUserName } from "@/utils/onboarding";
+import {
+  filterAndRankStations,
+  geocodeAreaNominatim,
+  haversineKm,
+  matchBuiltInAreas,
+  matchDistricts,
+  type AreaSearchResult,
+  type DistrictMatchResult,
+} from "@/utils/stationSearch";
 import { colors, typography } from "@/constants/colors";
 import { spacing, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import StationDetailSheet from "@/features/map/components/StationDetailSheet";
@@ -22,6 +31,7 @@ import { MapHeader } from "@/features/map/components/MapHeader";
 import {
   MapSearchAndFilters,
   type MapSeverityFilter,
+  type StationSearchSuggestion,
 } from "@/features/map/components/MapSearchAndFilters";
 import { SeverityLegendModal } from "@/features/map/components/SeverityLegendModal";
 import { LEAFLET_HTML } from "@/features/map/constants/leafletHtml";
@@ -52,6 +62,15 @@ const EMPTY_COUNTS: Record<SeverityTier, number> = {
   inactive: 0,
 };
 
+interface ActiveLocationFilter {
+  label: string;
+  mode: "district" | "area";
+  district?: string;
+  lat?: number;
+  lon?: number;
+  slugs: Set<string>;
+}
+
 function computeWindowDates(endIso: string | null | undefined): {
   from: string;
   to: string;
@@ -73,6 +92,10 @@ export default function MapHomeScreen() {
 
   const [userName, setUserName] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [remoteAreas, setRemoteAreas] = useState<AreaSearchResult[]>([]);
+  const [geocodingLoading, setGeocodingLoading] = useState(false);
+  const [locationFilter, setLocationFilter] = useState<ActiveLocationFilter | null>(null);
   const [activeFilter, setActiveFilter] = useState<MapSeverityFilter>("all");
   const [legendOpen, setLegendOpen] = useState(false);
 
@@ -161,9 +184,20 @@ export default function MapHomeScreen() {
         const isDelayed = verified
           ? verified.isDelayedFeed
           : isFleetItemDelayed(fleetItem, datasetLast);
-        return { station: s, fleetItem, severity, isDelayed };
+        const rawGwl = verified?.latestGwl ?? fleetItem?.anchor ?? null;
+        const depthMbgl =
+          rawGwl != null && Number.isFinite(rawGwl) ? Math.abs(rawGwl) : null;
+        return { station: s, fleetItem, severity, isDelayed, depthMbgl };
       });
   }, [stations, fleetMap, reconciledMap, datasetLast]);
+
+  const enrichedBySlug = useMemo(() => {
+    const m = new Map<string, (typeof enrichedStations)[number]>();
+    for (const item of enrichedStations) {
+      if (item.station.slug) m.set(item.station.slug, item);
+    }
+    return m;
+  }, [enrichedStations]);
 
   const { severityCounts, activeFeedCount, delayedCount, noDataCount } = useMemo(() => {
     const counts: Record<SeverityTier, number> = { ...EMPTY_COUNTS };
@@ -188,26 +222,106 @@ export default function MapHomeScreen() {
     };
   }, [enrichedStations]);
 
+  // Suggestions from stations, districts, and local UP areas
+  const districtSuggestions = useMemo(
+    () => matchDistricts(stations, searchQuery),
+    [stations, searchQuery]
+  );
+
+  const builtInAreaSuggestions = useMemo(
+    () => matchBuiltInAreas(searchQuery),
+    [searchQuery]
+  );
+
+  const stationSuggestions = useMemo<StationSearchSuggestion[]>(() => {
+    if (!searchQuery.trim()) return [];
+    const ranked = filterAndRankStations(
+      enrichedStations.map((e) => e.station),
+      searchQuery
+    ).slice(0, 6);
+    return ranked.map((st) => {
+      const enr = st.slug ? enrichedBySlug.get(st.slug) : undefined;
+      return {
+        station: st,
+        severity: enr?.severity ?? classifyFleetStation(undefined, datasetLast),
+        depthMbgl: enr?.depthMbgl ?? null,
+      };
+    });
+  }, [enrichedStations, enrichedBySlug, searchQuery, datasetLast]);
+
+  // Online Nominatim area geocoding fallback for any town, colony, or tehsil
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 3 || !dropdownOpen) {
+      setRemoteAreas([]);
+      setGeocodingLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setGeocodingLoading(true);
+    const timer = setTimeout(() => {
+      geocodeAreaNominatim(trimmed, controller.signal)
+        .then((res) => {
+          if (!controller.signal.aborted) {
+            setRemoteAreas(res);
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setRemoteAreas([]);
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setGeocodingLoading(false);
+          }
+        });
+    }, 380);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, dropdownOpen]);
+
+  const combinedAreas = useMemo(() => {
+    const seen = new Set(builtInAreaSuggestions.map((a) => a.label.toLowerCase()));
+    const extra = remoteAreas.filter((r) => !seen.has(r.label.toLowerCase()));
+    return [...builtInAreaSuggestions, ...extra].slice(0, 5);
+  }, [builtInAreaSuggestions, remoteAreas]);
+
   const filteredStations = useMemo(() => {
     let list = enrichedStations;
     if (activeFilter !== "all") {
       list = list.filter((item) => item.severity.tier === activeFilter);
     }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
+    if (locationFilter) {
       list = list.filter(
-        ({ station: s }) =>
-          s.station.toLowerCase().includes(q) ||
-          s.district.toLowerCase().includes(q) ||
-          (s.slug ?? "").toLowerCase().includes(q)
+        ({ station: s }) => s.slug && locationFilter.slugs.has(s.slug)
       );
+    } else if (searchQuery.trim() && !dropdownOpen) {
+      // If user typed a query and closed dropdown without choosing a specific city/district,
+      // filter map stations by smart matcher
+      const matchedSlugs = new Set(
+        filterAndRankStations(
+          list.map((e) => e.station),
+          searchQuery
+        )
+          .map((s) => s.slug)
+          .filter((sl): sl is string => Boolean(sl))
+      );
+      if (matchedSlugs.size > 0) {
+        list = list.filter((e) => e.station.slug && matchedSlugs.has(e.station.slug));
+      }
     }
     return list;
-  }, [enrichedStations, activeFilter, searchQuery]);
+  }, [enrichedStations, activeFilter, locationFilter, searchQuery, dropdownOpen]);
 
   const handleStationTap = useCallback(
     async (slug: string) => {
       const tapId = ++activeTapId.current;
+      setDropdownOpen(false);
       setSelectedSlug(slug);
       setStationDetail(null);
       setStationForecast(null);
@@ -230,7 +344,6 @@ export default function MapHomeScreen() {
         let seriesVal =
           seriesRes.status === "fulfilled" ? seriesRes.value.points ?? [] : [];
 
-        // Delayed-feed stations (>45d since datasetLast): fetch their own latest 45d series
         if (sanitizeRecentSeries(seriesVal).length === 0) {
           const fleetItem = fleetMap.get(slug);
           const fallbackEnd = detailVal?.last_date ?? fleetItem?.anchor_time ?? null;
@@ -248,7 +361,7 @@ export default function MapHomeScreen() {
                 seriesVal = histRes.points;
               }
             } catch {
-              // Keep empty series if historical series request fails
+              // Keep empty series if historical fallback fails
             }
           }
         }
@@ -278,6 +391,126 @@ export default function MapHomeScreen() {
     },
     [showSheet, datasetLast, fleetMap, markStationVerified]
   );
+
+  const handleSelectDistrict = useCallback(
+    (d: DistrictMatchResult) => {
+      const slugs = new Set(
+        enrichedStations
+          .filter((e) => e.station.district === d.district && e.station.slug)
+          .map((e) => e.station.slug!)
+      );
+      setLocationFilter({
+        label: `${d.district} District`,
+        mode: "district",
+        district: d.district,
+        slugs,
+      });
+      setSearchQuery(d.district);
+      setDropdownOpen(false);
+      webviewRef.current?.injectJavaScript("window.clearAreaPin(); true;");
+      webviewRef.current?.injectJavaScript(
+        `window.fitBoundsCoords(${JSON.stringify(d.coords)}); true;`
+      );
+    },
+    [enrichedStations]
+  );
+
+  const handleSelectArea = useCallback(
+    (area: AreaSearchResult) => {
+      // Find monitoring stations within 55 km of searched area/city, or nearest 8 stations
+      const withDist = enrichedStations
+        .filter((e) => e.station.slug)
+        .map((e) => ({
+          item: e,
+          distKm: haversineKm(area.lat, area.lon, e.station.lat, e.station.lon),
+        }))
+        .sort((a, b) => a.distKm - b.distKm);
+
+      const nearby = withDist.filter((x) => x.distKm <= 55);
+      const chosen = nearby.length > 0 ? nearby.slice(0, 35) : withDist.slice(0, 8);
+      const slugs = new Set(chosen.map((c) => c.item.station.slug!));
+      const coords = chosen.slice(0, 12).map((c) => [c.item.station.lat, c.item.station.lon]);
+
+      setLocationFilter({
+        label: nearby.length > 0 ? `Near ${area.label}` : `Closest to ${area.label}`,
+        mode: "area",
+        lat: area.lat,
+        lon: area.lon,
+        slugs,
+      });
+      setSearchQuery(area.label);
+      setDropdownOpen(false);
+      webviewRef.current?.injectJavaScript(
+        `window.setAreaPin(${area.lat}, ${area.lon}, ${JSON.stringify(coords)}); true;`
+      );
+    },
+    [enrichedStations]
+  );
+
+  const handleSelectStation = useCallback(
+    (suggestion: StationSearchSuggestion) => {
+      const { station } = suggestion;
+      if (!station.slug) return;
+      setLocationFilter(null);
+      setSearchQuery(station.station);
+      setDropdownOpen(false);
+      webviewRef.current?.injectJavaScript("window.clearAreaPin(); true;");
+      if (station.lat && station.lon) {
+        webviewRef.current?.injectJavaScript(
+          `window.focusStation(${station.lat}, ${station.lon}, 14); true;`
+        );
+      }
+      handleStationTap(station.slug);
+    },
+    [handleStationTap]
+  );
+
+  const handleClearAreaFocus = useCallback(() => {
+    setLocationFilter(null);
+    setSearchQuery("");
+    setDropdownOpen(false);
+    webviewRef.current?.injectJavaScript("window.resetView(); true;");
+  }, []);
+
+  const handleSubmitSearch = useCallback(() => {
+    setDropdownOpen(false);
+    if (districtSuggestions.length > 0 && stationSuggestions.length > 1) {
+      // If user typed a full district/city name matching a district, zoom to district
+      const qNorm = searchQuery.trim().toLowerCase();
+      const exactDist = districtSuggestions.find(
+        (d) =>
+          d.district.toLowerCase() === qNorm ||
+          d.matchedAlias?.toLowerCase() === qNorm
+      );
+      if (exactDist) {
+        handleSelectDistrict(exactDist);
+        return;
+      }
+    }
+    if (stationSuggestions.length === 1) {
+      handleSelectStation(stationSuggestions[0]);
+      return;
+    }
+    if (districtSuggestions.length > 0) {
+      handleSelectDistrict(districtSuggestions[0]);
+      return;
+    }
+    if (combinedAreas.length > 0) {
+      handleSelectArea(combinedAreas[0]);
+      return;
+    }
+    if (stationSuggestions.length > 0) {
+      handleSelectStation(stationSuggestions[0]);
+    }
+  }, [
+    districtSuggestions,
+    combinedAreas,
+    stationSuggestions,
+    searchQuery,
+    handleSelectDistrict,
+    handleSelectArea,
+    handleSelectStation,
+  ]);
 
   const mapFallbackMessage = useMemo(() => {
     if (stationsError) {
@@ -326,6 +559,9 @@ export default function MapHomeScreen() {
   }, [mapWebViewReady, injectMapData]);
 
   const handleResetView = useCallback(() => {
+    setLocationFilter(null);
+    setSearchQuery("");
+    setDropdownOpen(false);
     webviewRef.current?.injectJavaScript("window.resetView(); true;");
   }, []);
 
@@ -422,7 +658,27 @@ export default function MapHomeScreen() {
 
         <MapSearchAndFilters
           searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          onSearchChange={(q) => {
+            setSearchQuery(q);
+            setDropdownOpen(q.trim().length > 0);
+            if (!q.trim()) {
+              setLocationFilter(null);
+              webviewRef.current?.injectJavaScript("window.clearAreaPin(); true;");
+            }
+          }}
+          onClearSearch={handleClearAreaFocus}
+          onSubmitSearch={handleSubmitSearch}
+          dropdownVisible={dropdownOpen}
+          geocodingLoading={geocodingLoading}
+          districtSuggestions={districtSuggestions}
+          areaSuggestions={combinedAreas}
+          stationSuggestions={stationSuggestions}
+          activeAreaLabel={locationFilter?.label ?? null}
+          activeAreaCount={locationFilter ? filteredStations.length : undefined}
+          onClearAreaFocus={handleClearAreaFocus}
+          onSelectDistrict={handleSelectDistrict}
+          onSelectArea={handleSelectArea}
+          onSelectStation={handleSelectStation}
           activeFilter={activeFilter}
           onFilterChange={setActiveFilter}
           counts={severityCounts}

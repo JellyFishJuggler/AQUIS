@@ -12,41 +12,16 @@ import {
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useStations } from "@/hooks";
 import { setPendingSlug } from "@/utils/pendingSlug";
+import {
+  filterAndRankStations,
+  haversineKm,
+  matchBuiltInAreas,
+} from "@/utils/stationSearch";
 import { getStoredUserName } from "@/utils/onboarding";
 import { colors, typography } from "@/constants/colors";
 import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import type { StationListItem } from "@/types/station";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-function fuzzyMatch(text: string, query: string): boolean {
-  const t = text.toLowerCase();
-  const q = query.toLowerCase().trim();
-  if (!q) return true;
-  if (t.includes(q)) return true;
-  let qi = 0;
-  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
-    if (t[ti] === q[qi]) qi++;
-  }
-  return qi === q.length;
-}
-
-function scoreStation(s: StationListItem, query: string): number {
-  const q = query.toLowerCase().trim();
-  if (!q) return 0;
-  const name = s.station.toLowerCase();
-  const dist = s.district.toLowerCase();
-  const slug = (s.slug ?? "").toLowerCase();
-  if (name === q) return 100;
-  if (dist === q) return 90;
-  if (name.startsWith(q)) return 80;
-  if (dist.startsWith(q)) return 70;
-  if (name.includes(q)) return 60;
-  if (dist.includes(q)) return 50;
-  if (slug.includes(q)) return 40;
-  if (fuzzyMatch(name, q)) return 30;
-  if (fuzzyMatch(dist, q)) return 20;
-  return 0;
-}
 
 function StationCard({
   item,
@@ -121,19 +96,25 @@ export default function StationSearchScreen() {
     }
 
     if (searchQuery.trim()) {
-      list = list
-        .map((st) => ({ st, score: scoreStation(st, searchQuery) }))
-        .filter((x) => x.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .map((x) => x.st);
-    } else {
-      list.sort((a, b) => {
-        const cmp = (b.last_ts ?? "").localeCompare(a.last_ts ?? "");
-        return sortAsc ? -cmp : cmp;
-      });
+      const direct = filterAndRankStations(list, searchQuery);
+      if (direct.length > 0) return direct;
+      const areas = matchBuiltInAreas(searchQuery);
+      if (areas.length > 0) {
+        const area = areas[0];
+        return list
+          .filter((st) => st.lat !== 0 && st.lon !== 0)
+          .map((st) => ({ st, dist: haversineKm(area.lat, area.lon, st.lat, st.lon) }))
+          .sort((a, b) => a.dist - b.dist)
+          .slice(0, 20)
+          .map((x) => x.st);
+      }
+      return [];
     }
 
-    return list;
+    return [...list].sort((a, b) => {
+      const cmp = (b.last_ts ?? "").localeCompare(a.last_ts ?? "");
+      return sortAsc ? -cmp : cmp;
+    });
   }, [stations, searchQuery, selectedDistrict, sortAsc]);
 
   const activeCount = useMemo(

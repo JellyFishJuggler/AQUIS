@@ -8,6 +8,11 @@ import {
 } from "@/hooks";
 import { ForecastStationPicker } from "@/features/forecast/components/ForecastStationPicker";
 import { StationForecastView } from "@/features/forecast/components/StationForecastView";
+import {
+  filterAndRankStations,
+  haversineKm,
+  matchBuiltInAreas,
+} from "@/utils/stationSearch";
 
 export default function ForecastTabScreen() {
   const { slug } = useLocalSearchParams<{ slug?: string }>();
@@ -49,17 +54,20 @@ export default function ForecastTabScreen() {
   }, [stations, stationZoneMap]);
 
   const filteredStations = useMemo(() => {
-    let list = stations.filter((s) => s.slug);
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      list = list.filter(
-        (s) =>
-          s.station.toLowerCase().includes(q) ||
-          s.district.toLowerCase().includes(q) ||
-          (s.slug ?? "").toLowerCase().includes(q)
-      );
+    const withSlug = stations.filter((s) => s.slug);
+    const direct = filterAndRankStations(withSlug, searchQuery);
+    if (direct.length > 0 || !searchQuery.trim()) return direct;
+    const areas = matchBuiltInAreas(searchQuery);
+    if (areas.length > 0) {
+      const area = areas[0];
+      return withSlug
+        .filter((s) => s.lat !== 0 && s.lon !== 0)
+        .map((s) => ({ s, dist: haversineKm(area.lat, area.lon, s.lat, s.lon) }))
+        .sort((a, b) => a.dist - b.dist)
+        .slice(0, 20)
+        .map((x) => x.s);
     }
-    return list;
+    return [];
   }, [stations, searchQuery]);
 
   const displayStations = useMemo(() => {

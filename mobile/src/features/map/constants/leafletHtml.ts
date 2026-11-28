@@ -32,6 +32,16 @@ export const LEAFLET_HTML = `<!DOCTYPE html>
     width: 4px; height: 4px;
     background: #64748B;
   }
+  .area-search-pin {
+    width: 22px; height: 22px; border-radius: 50%;
+    background: rgba(2, 132, 199, 0.22);
+    border: 2.5px solid #0284C7;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 0 6px rgba(2, 132, 199, 0.14);
+  }
+  .area-search-pin .inner {
+    width: 8px; height: 8px; border-radius: 50%; background: #0284C7;
+  }
   .marker-cluster-small, .marker-cluster-medium, .marker-cluster-large {
     background-color: rgba(2, 132, 199, 0.20) !important;
   }
@@ -64,7 +74,7 @@ export const LEAFLET_HTML = `<!DOCTYPE html>
 (function() {
   var UP_CENTER = [26.8467, 80.9462];
   var UP_ZOOM = 6.5;
-  var map, mcg, geojsonLayer = null, tilesLoaded = false;
+  var map, mcg, geojsonLayer = null, areaMarker = null, tilesLoaded = false;
 
   function postMsg(obj) {
     try { window.ReactNativeWebView.postMessage(JSON.stringify(obj)); } catch(e) {}
@@ -154,12 +164,54 @@ export const LEAFLET_HTML = `<!DOCTYPE html>
 
   window.resetView = function() {
     if (!map) return;
+    if (areaMarker) { map.removeLayer(areaMarker); areaMarker = null; }
     map.setView(UP_CENTER, UP_ZOOM, { animate: true });
   };
 
-  window.focusStation = function(lat, lon) {
+  window.focusStation = function(lat, lon, zoom) {
     if (!map || !lat || !lon) return;
-    map.setView([lat, lon], 12, { animate: true });
+    map.setView([lat, lon], zoom || 14, { animate: true });
+  };
+
+  window.fitBoundsCoords = function(coords) {
+    if (!map || !Array.isArray(coords) || coords.length === 0) return;
+    if (coords.length === 1) {
+      map.setView(coords[0], 13, { animate: true });
+      return;
+    }
+    var bounds = L.latLngBounds(coords);
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, {
+        paddingTopLeft: [28, 175],
+        paddingBottomRight: [28, 150],
+        maxZoom: 12,
+        animate: true
+      });
+    }
+  };
+
+  window.setAreaPin = function(lat, lon, coordsToFit) {
+    if (!map || !lat || !lon) return;
+    if (areaMarker) { map.removeLayer(areaMarker); areaMarker = null; }
+    areaMarker = L.marker([lat, lon], {
+      interactive: false,
+      icon: L.divIcon({
+        className: '',
+        html: '<div class="area-search-pin"><div class="inner"></div></div>',
+        iconSize: [22, 22],
+        iconAnchor: [11, 11]
+      })
+    }).addTo(map);
+    if (Array.isArray(coordsToFit) && coordsToFit.length > 0) {
+      var all = coordsToFit.concat([[lat, lon]]);
+      window.fitBoundsCoords(all);
+    } else {
+      map.setView([lat, lon], 11, { animate: true });
+    }
+  };
+
+  window.clearAreaPin = function() {
+    if (map && areaMarker) { map.removeLayer(areaMarker); areaMarker = null; }
   };
 
   init();
