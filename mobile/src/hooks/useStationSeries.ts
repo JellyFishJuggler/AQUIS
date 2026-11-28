@@ -11,18 +11,42 @@ export function useStationSeries(
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<HookError | null>(null);
 
+  const driversKey = opts?.drivers?.join(",") ?? "";
+  const from = opts?.from;
+  const to = opts?.to;
+  const limit = opts?.limit;
+
   useEffect(() => {
     if (!slug) {
+      setData(null);
       setLoading(false);
       return;
     }
+
+    let cancelled = false;
     setLoading(true);
     setError(null);
-    fetchStationSeries(slug, opts)
-      .then(setData)
-      .catch((e: unknown) => setError(toHookError(e)))
-      .finally(() => setLoading(false));
-  }, [slug]);
+
+    fetchStationSeries(slug, {
+      drivers: driversKey ? driversKey.split(",") : undefined,
+      from,
+      to,
+      limit,
+    })
+      .then((res) => {
+        if (!cancelled) setData(res);
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(toHookError(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, driversKey, from, to, limit]);
 
   return { data, loading, error };
 }
