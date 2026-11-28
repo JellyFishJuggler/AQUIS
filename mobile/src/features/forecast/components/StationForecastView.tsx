@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import {
   View,
   Text,
@@ -25,6 +25,10 @@ import {
 } from "../utils/forecastHelpers";
 import { formatIstTimestamp } from "@/utils/timezone";
 import { classifyDepthMbgl } from "@/features/map/utils/severity";
+import {
+  resolveStationSheetState,
+  type SeriesPointRaw,
+} from "@/features/map/utils/telemetry";
 
 interface StationForecastViewProps {
   selectedSlug: string;
@@ -34,6 +38,9 @@ interface StationForecastViewProps {
   forecast: ForecastResponse | null;
   fcLoading: boolean;
   forecastError: HookError | null;
+  recentSeries?: SeriesPointRaw[] | null;
+  seriesLoading?: boolean;
+  datasetLast?: string | null;
   onBack: () => void;
 }
 
@@ -45,22 +52,41 @@ export function StationForecastView({
   forecast,
   fcLoading,
   forecastError,
+  recentSeries = null,
+  seriesLoading = false,
+  datasetLast = null,
   onBack,
 }: StationForecastViewProps) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
-  const isLoading = factsLoading || fcLoading;
+  const isLoading = factsLoading || fcLoading || seriesLoading;
   const hasError = !facts && !factsLoading;
   const hasForecastData = forecast != null && !forecastError;
   const hasForecastError = !fcLoading && forecastError != null;
 
+  const resolved = useMemo(
+    () =>
+      resolveStationSheetState({
+        stationDetail: facts,
+        forecast,
+        recentSeries,
+        datasetLast,
+      }),
+    [facts, forecast, recentSeries, datasetLast]
+  );
+
   const forecastAny = forecast as any;
-  const anchorGwl = Math.abs(forecastAny?.anchor_gwl ?? facts?.last ?? 0);
+  const anchorGwl = resolved.effectiveRawGwl ?? forecastAny?.anchor_gwl ?? facts?.last ?? 0;
   const rawDay30Pred =
-    forecast?.trajectory_30d?.level ?? facts?.forecast?.day30_pred ?? null;
+    resolved.day30Depth ??
+    forecast?.trajectory_30d?.level ??
+    facts?.forecast?.day30_pred ??
+    null;
   const currentSigned =
-    facts?.last != null && Number.isFinite(facts.last)
+    resolved.effectiveRawGwl != null && Number.isFinite(resolved.effectiveRawGwl)
+      ? -Math.abs(resolved.effectiveRawGwl)
+      : facts?.last != null && Number.isFinite(facts.last)
       ? -Math.abs(facts.last)
       : null;
   const day30Pred =
@@ -70,7 +96,7 @@ export function StationForecastView({
   const change30d =
     day30Pred != null && currentSigned != null
       ? day30Pred - currentSigned
-      : (facts?.forecast?.change_30d_pred ?? 0);
+      : (resolved.change30d ?? facts?.forecast?.change_30d_pred ?? 0);
   const direction = facts?.forecast?.direction ?? "stable";
   const isRising = change30d >= 0;
   const trajectory = forecastAny?.trajectory ?? [];
@@ -160,6 +186,32 @@ export function StationForecastView({
                     {day30Pred != null && (
                       <Text style={styles.heroUnit}> mbgl</Text>
                     )}
+                    {day30Pred != null && (
+                      <View
+                        style={[
+                          styles.heroChange,
+                          {
+                            backgroundColor: isRising
+                              ? colors.positiveBg
+                              : colors.negativeBg,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.heroChangeText,
+                            {
+                              color: isRising
+                                ? colors.positiveText
+                                : colors.negativeText,
+                            },
+                          ]}
+                        >
+                          {isRising ? "↑ " : "↓ "}
+                          {changeLabel}m
+                        </Text>
+                      </View>
+                    )}
                   </View>
                 </View>
                 <View style={[styles.confBadge, { backgroundColor: confColor + "20" }]}>
@@ -169,24 +221,6 @@ export function StationForecastView({
                   </Text>
                 </View>
               </View>
-
-              {day30Pred != null && (
-                <View
-                  style={[
-                    styles.heroChange,
-                    { backgroundColor: isRising ? colors.positiveBg : colors.negativeBg },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.heroChangeText,
-                      { color: isRising ? colors.positiveText : colors.negativeText },
-                    ]}
-                  >
-                    {changeLabel}m {isRising ? "↑" : "↓"}
-                  </Text>
-                </View>
-              )}
 
               <View style={styles.detailRow}>
                 <View style={styles.detailCol}>
@@ -245,7 +279,9 @@ export function StationForecastView({
                   return (
                     <View key={i} style={styles.driverRow}>
                       <View style={styles.driverTop}>
-                        <Text style={styles.driverName}>{d.driver}</Text>
+                        <Text style={styles.driverName}>
+                          {String(d.driver ?? "").replace(/_/g, " ")}
+                        </Text>
                         <Text style={[styles.driverCorr, { color: corrColor }]}>
                           {d.corr > 0 ? "+" : ""}
                           {d.corr.toFixed(2)} r
@@ -450,7 +486,12 @@ const styles = StyleSheet.create({
     letterSpacing: 0.05,
     marginBottom: spacing.xs,
   },
-  heroValueRow: { flexDirection: "row", alignItems: "baseline" },
+  heroValueRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
   heroValue: { fontSize: 32, fontWeight: "bold", color: colors.textPrimary },
   heroUnit: { fontSize: 14, color: colors.textMuted },
   confBadge: {
@@ -464,11 +505,9 @@ const styles = StyleSheet.create({
   confDot: { width: 6, height: 6, borderRadius: 3 },
   confText: { fontSize: 10, fontWeight: "bold", letterSpacing: 0.04 },
   heroChange: {
-    alignSelf: "flex-start",
     borderRadius: radii.full,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xxs + 1,
   },
   heroChangeText: { fontSize: 13, fontWeight: "bold" },
   anchorRow: {
