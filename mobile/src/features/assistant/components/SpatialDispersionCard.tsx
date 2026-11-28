@@ -9,45 +9,78 @@ export function SpatialDispersionCard({
 }: {
   facts: NonNullable<AssistantResponse["facts"]>;
 }) {
-  const stationHead = facts.last;
-  const districtMedian = facts.district_context?.median ?? facts.district_median;
+  const hasLast = facts.last != null && Number.isFinite(facts.last);
+  const stationDepth = hasLast ? Math.abs(facts.last) : null;
+  const rawMedian = facts.district_context?.median ?? facts.district_median;
+  const districtMedian =
+    rawMedian != null && Number.isFinite(rawMedian) ? Math.abs(rawMedian) : null;
+
   const topDriver = facts.drivers?.[0];
   const correlation = topDriver?.corr ?? null;
-  const nStations = facts.district_context?.n_stations ?? facts.district_n_stations;
+  const nStations =
+    facts.district_context?.n_stations ?? facts.district_n_stations;
+
+  const diff =
+    stationDepth != null && districtMedian != null
+      ? stationDepth - districtMedian
+      : null;
 
   return (
     <View style={styles.vizCard}>
       <View style={styles.vizCardHeader}>
-        <Text style={styles.vizCardTitle}>SPATIAL DISPERSION MATRIX</Text>
-        <Text style={styles.vizCardMeta}>{nStations} DWLR Stations</Text>
+        <Text style={styles.vizCardTitle}>DISTRICT BENCHMARK</Text>
+        {nStations != null && (
+          <Text style={styles.vizCardMeta}>{nStations} DWLR Stations</Text>
+        )}
       </View>
 
       <View style={styles.matrixRow}>
         <View style={styles.matrixCol}>
-          <Text style={styles.matrixLabel}>Station Head</Text>
-          <Text style={styles.matrixValue}>{stationHead.toFixed(2)} mbgl</Text>
+          <Text style={styles.matrixLabel}>Station Depth</Text>
+          <Text style={styles.matrixValue}>
+            {stationDepth != null ? `${stationDepth.toFixed(2)} mbgl` : "N/A"}
+          </Text>
         </View>
         <View style={styles.matrixCol}>
           <Text style={styles.matrixLabel}>District Median</Text>
           <Text style={styles.matrixValue}>
-            {districtMedian?.toFixed(2) ?? "N/A"} mbgl
+            {districtMedian != null ? `${districtMedian.toFixed(2)} mbgl` : "N/A"}
           </Text>
         </View>
       </View>
 
-      <View style={styles.matrixMetaRow}>
-        <View style={styles.matrixMetaItem}>
-          <Text style={styles.matrixMetaLabel}>Precip Lag:</Text>
-          <Text style={styles.matrixMetaValue}>N/A</Text>
-        </View>
-        <View style={styles.matrixMetaItem}>
-          <Text style={styles.matrixMetaLabel}>Correlation:</Text>
-          <Text style={styles.matrixMetaValue}>
-            {correlation != null
-              ? `${correlation >= 0 ? "+" : ""}${correlation.toFixed(3)}`
-              : "N/A"}
-          </Text>
-        </View>
+      <View style={styles.pillRow}>
+        {diff != null && (
+          <View
+            style={[
+              styles.pill,
+              {
+                backgroundColor:
+                  diff <= 0 ? colors.positiveBg : colors.warningBg,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.pillText,
+                {
+                  color: diff <= 0 ? colors.positiveText : colors.warningText,
+                },
+              ]}
+            >
+              {Math.abs(diff).toFixed(2)}m {diff <= 0 ? "shallower" : "deeper"}{" "}
+              than median
+            </Text>
+          </View>
+        )}
+        {topDriver && correlation != null && (
+          <View style={styles.pill}>
+            <Text style={styles.pillText}>
+              Top driver: {topDriver.driver} (r={correlation >= 0 ? "+" : ""}
+              {correlation.toFixed(2)})
+            </Text>
+          </View>
+        )}
       </View>
     </View>
   );
@@ -55,12 +88,12 @@ export function SpatialDispersionCard({
 
 const styles = StyleSheet.create({
   vizCard: {
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radii.md,
+    backgroundColor: colors.glassSurfaceSubtle,
+    borderRadius: 16,
     padding: spacing.md,
-    marginTop: spacing.sm,
+    marginTop: spacing.xs,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorderSubtle,
   },
   vizCardHeader: {
     flexDirection: "row",
@@ -71,7 +104,7 @@ const styles = StyleSheet.create({
   vizCardTitle: {
     ...typography.labelSm,
     color: colors.textSecondary,
-    letterSpacing: 0.04,
+    letterSpacing: 0.4,
     flex: 1,
   },
   vizCardMeta: {
@@ -82,38 +115,36 @@ const styles = StyleSheet.create({
   matrixRow: {
     flexDirection: "row",
     gap: spacing.lg,
-    marginBottom: spacing.md,
+    marginBottom: spacing.sm,
   },
   matrixCol: { flex: 1 },
   matrixLabel: {
     ...typography.caption,
     color: colors.textMuted,
     fontSize: 11,
-    marginBottom: spacing.xxs,
+    marginBottom: 2,
   },
   matrixValue: {
-    fontSize: 18,
-    fontWeight: "bold",
+    fontSize: 16,
+    fontWeight: "700",
     color: colors.textPrimary,
   },
-  matrixMetaRow: {
+  pillRow: {
     flexDirection: "row",
-    gap: spacing.xl,
-  },
-  matrixMetaItem: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexWrap: "wrap",
     gap: spacing.xs,
   },
-  matrixMetaLabel: {
-    ...typography.caption,
-    color: colors.textMuted,
-    fontSize: 11,
+  pill: {
+    backgroundColor: colors.glassTintBlue,
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 3,
+    borderWidth: 1,
+    borderColor: colors.glassBorderSubtle,
   },
-  matrixMetaValue: {
-    ...typography.caption,
+  pillText: {
+    fontSize: 10,
     fontWeight: "600",
-    color: colors.textPrimary,
-    fontSize: 11,
+    color: colors.primaryDeep,
   },
 });
