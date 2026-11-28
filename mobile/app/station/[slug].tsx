@@ -23,12 +23,10 @@ import BottomNav from "@/components/ui/BottomNav";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { RealSeriesChart } from "@/features/stations/components/RealSeriesChart";
 import { useDistrictRank } from "@/features/stations/hooks/useDistrictRank";
-import { STALE_AGE_DAYS } from "@/features/map/utils/severity";
-import {
-  parseApiTimestampMs,
-  resolveStationSheetState,
-} from "@/features/map/utils/telemetry";
+import { resolveStationSheetState } from "@/features/map/utils/telemetry";
 import { formatIstTimestamp } from "@/utils/timezone";
+import { setPendingSlug } from "@/utils/pendingSlug";
+import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 function TabButton({
@@ -68,21 +66,12 @@ export default function StationDetailScreen() {
   const districtRank = useDistrictRank(slug, facts, stations);
 
   const datasetLast = healthData?.dataset_last ?? fleetData?.generated_at ?? null;
-  const seriesWindow = useMemo(() => {
-    const refMs = parseApiTimestampMs(datasetLast) ?? Date.now();
-    return {
-      from: new Date(refMs - STALE_AGE_DAYS * 86_400_000).toISOString().split("T")[0],
-      to: new Date(refMs).toISOString().split("T")[0],
-    };
-  }, [datasetLast]);
 
   const { data: recentSeriesData, loading: recentSeriesLoading } = useStationSeries(
     slug ?? null,
     {
       drivers: ["rain"],
-      from: seriesWindow.from,
-      to: seriesWindow.to,
-      limit: 300,
+      limit: 500,
     }
   );
 
@@ -178,6 +167,19 @@ export default function StationDetailScreen() {
               ? "Station Archive & Telemetry"
               : "Live Telemetry Analysis"}
           </Text>
+          {slug && (
+            <TouchableOpacity
+              style={styles.assistantCircleBtn}
+              activeOpacity={0.75}
+              accessibilityLabel="Open ML Assistant for this station"
+              onPress={() => {
+                setPendingSlug(slug);
+                router.push("/(tabs)/assistant");
+              }}
+            >
+              <Ionicons name="sparkles" size={17} color={colors.onPrimary} />
+            </TouchableOpacity>
+          )}
         </View>
         </View>
 
@@ -416,6 +418,15 @@ const styles = StyleSheet.create({
     ...typography.titleMd,
     color: colors.textPrimary,
     flex: 1,
+  },
+  assistantCircleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.primary,
+    justifyContent: "center",
+    alignItems: "center",
+    ...elevation.low,
   },
 
   headerSection: {

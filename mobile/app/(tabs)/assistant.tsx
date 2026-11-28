@@ -19,11 +19,13 @@ import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spa
 import { postAssistantChat } from "@/services/api";
 import { consumePendingSlug } from "@/utils/pendingSlug";
 import {
+  useApiHealth,
   useStations,
   useStationFactsBySlug,
   useForecast,
   useStationSeries,
 } from "@/hooks";
+import { resolveStationSheetState } from "@/features/map/utils/telemetry";
 import {
   SUGGESTED_QUESTIONS,
   extractStationCode,
@@ -84,14 +86,28 @@ export default function AssistantScreen() {
     return list.sort((a, b) => a.station.localeCompare(b.station));
   }, [allStations, searchQuery, selectedDistrict]);
 
+  const { data: healthData } = useApiHealth();
   const {
     data: facts,
     loading: factsLoading,
     error: factsError,
     refetch: refetchFacts,
   } = useStationFactsBySlug(selectedSlug);
-  const { data: forecast } = useForecast(selectedSlug);
-  const { data: series } = useStationSeries(selectedSlug, { limit: 2000 });
+  const { data: forecast, loading: fcLoading } = useForecast(selectedSlug);
+  const { data: series, loading: seriesLoading } = useStationSeries(selectedSlug, {
+    limit: 500,
+  });
+
+  const resolved = useMemo(
+    () =>
+      resolveStationSheetState({
+        stationDetail: facts,
+        forecast,
+        recentSeries: seriesLoading ? null : series?.points ?? [],
+        datasetLast: healthData?.dataset_last ?? null,
+      }),
+    [facts, forecast, series, seriesLoading, healthData]
+  );
 
   const stationCode = useMemo(
     () => (selectedSlug ? extractStationCode(selectedSlug) : ""),
@@ -185,12 +201,7 @@ export default function AssistantScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         keyboardVerticalOffset={0}
       >
-        {factsLoading && !facts ? (
-          <View style={s.contextLoading}>
-            <ActivityIndicator size="small" color={colors.primary} />
-            <Text style={s.contextLoadingText}>Loading station telemetry...</Text>
-          </View>
-        ) : factsError && !facts ? (
+        {factsError && !facts && !factsLoading ? (
           <View style={s.contextErrorCard}>
             <Text style={s.contextErrorText}>
               Could not load station summary. You can still ask questions or retry.
@@ -199,10 +210,12 @@ export default function AssistantScreen() {
               <Text style={s.retrySmallText}>Retry</Text>
             </TouchableOpacity>
           </View>
-        ) : facts ? (
+        ) : (
           <StationContextCard
             facts={facts as any}
             forecast={forecast}
+            resolved={resolved}
+            loading={factsLoading || fcLoading || seriesLoading}
             stationCode={stationCode}
             onClear={() => {
               setSelectedSlug(null);
@@ -210,7 +223,7 @@ export default function AssistantScreen() {
             }}
             onOpenDetail={() => router.push(`/station/${selectedSlug}`)}
           />
-        ) : null}
+        )}
 
         <View style={s.chatContainer}>
           {messages.length === 0 ? (
