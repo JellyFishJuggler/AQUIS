@@ -28,6 +28,7 @@ import {
   parseApiTimestampMs,
   resolveStationSheetState,
 } from "@/features/map/utils/telemetry";
+import { formatIstTimestamp } from "@/utils/timezone";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 function TabButton({
@@ -142,32 +143,24 @@ export default function StationDetailScreen() {
 
   const signedLevel = resolved.effectiveRawGwl ?? facts?.last ?? 0;
   const level = Math.abs(signedLevel);
-  const anchorGwl =
-    resolved.forecastAvailable && forecast?.anchor_gwl != null
-      ? Math.abs(forecast.anchor_gwl)
-      : level;
   const anchorTime = resolved.effectiveLastDate ?? forecast?.anchor_time ?? "";
   const change30d = resolved.forecastAvailable ? (resolved.change30d ?? 0) : 0;
   const direction = resolved.directionLabel ?? "stable";
   const isRising = direction === "rising";
   const isDeclining = direction === "declining";
-  const scarcity = !resolved.hasWaterData
-    ? "No Data"
-    : resolved.isDelayedFeed
-    ? "Delayed Sync"
-    : facts?.precautions?.[0]?.level === "watch"
-    ? "Watch"
-    : "Safe";
 
   const districtCtx = facts?.district_context;
   const districtMedianSigned = districtCtx?.median ?? facts?.district_median ?? 0;
   const districtMedian = Math.abs(districtMedianSigned);
   const diffFromMedian = level - districtMedian;
   const isDeeperThanMedian = diffFromMedian > 0;
-  const minSigned = districtCtx?.min_level ?? 0;
-  const maxSigned = districtCtx?.max_level ?? 1;
-  const signedSpan = maxSigned - minSigned || 1;
-  const isAboveMedianSigned = signedLevel > districtMedianSigned;
+  const absMin = Math.abs(districtCtx?.min_level ?? 0);
+  const absMax = Math.abs(districtCtx?.max_level ?? 1);
+  const shallowest = Math.min(absMin, absMax);
+  const deepest = Math.max(absMin, absMax);
+  const depthSpan = deepest - shallowest || 1;
+  const stationPct = Math.min(96, Math.max(4, ((level - shallowest) / depthSpan) * 100));
+  const medianPct = Math.min(96, Math.max(4, ((districtMedian - shallowest) / depthSpan) * 100));
 
   return (
     <View style={styles.screen}>
@@ -288,14 +281,10 @@ export default function StationDetailScreen() {
             </View>
 
             <View style={styles.anchorRow}>
-              <Text style={styles.anchorIcon}>🎯</Text>
-              <Text style={styles.anchorLabel}>
-                {resolved.hasLiveTelemetry ? "Latest Obs:" : "Last Gov Update:"}
-              </Text>
+              <Text style={styles.anchorLabel}>Last Sync:</Text>
               <Text style={styles.anchorValue}>
-                {anchorGwl.toFixed(2)} mbgl
+                {anchorTime ? formatIstTimestamp(anchorTime) : "Unavailable"}
               </Text>
-              <Text style={styles.anchorTime}>{anchorTime}</Text>
             </View>
 
             <View style={styles.metricsRow}>
@@ -331,16 +320,10 @@ export default function StationDetailScreen() {
                 <Text
                   style={[
                     styles.metricValue,
-                    {
-                      color: !resolved.hasLiveTelemetry
-                        ? colors.severityInactiveText
-                        : scarcity === "Safe"
-                        ? colors.positive
-                        : colors.warning,
-                    },
+                    { color: resolved.severity.textColor },
                   ]}
                 >
-                  {scarcity}
+                  {resolved.severity.label}
                 </Text>
               </View>
             </View>
@@ -394,13 +377,13 @@ export default function StationDetailScreen() {
 
               <View style={styles.depthBar}>
                 <Text style={styles.depthLabel}>
-                  Min: {districtCtx.min_level?.toFixed(1) ?? "—"}m
+                  Shallowest: {shallowest.toFixed(1)}m
                 </Text>
                 <Text style={styles.depthMedian}>
-                  Median: {districtCtx.median?.toFixed(1) ?? "—"}m
+                  Median: {districtMedian.toFixed(1)}m
                 </Text>
                 <Text style={styles.depthLabel}>
-                  Max: {districtCtx.max_level?.toFixed(1) ?? "—"}m
+                  Deepest: {deepest.toFixed(1)}m
                 </Text>
               </View>
 
@@ -409,26 +392,15 @@ export default function StationDetailScreen() {
                   <View
                     style={[
                       styles.gaugeMedianMarker,
-                      { left: "50%" },
+                      { left: `${medianPct}%` },
                     ]}
                   />
                   <View
                     style={[
                       styles.gaugeFill,
                       {
-                        left: isAboveMedianSigned
-                          ? "50%"
-                          : `${Math.min(
-                              95,
-                              Math.max(
-                                5,
-                                ((signedLevel - minSigned) / signedSpan) * 100
-                              )
-                            )}%`,
-                        width: `${Math.min(
-                          50,
-                          Math.abs(((signedLevel - districtMedianSigned) / signedSpan) * 100)
-                        )}%`,
+                        left: `${Math.min(stationPct, medianPct)}%`,
+                        width: `${Math.abs(stationPct - medianPct)}%`,
                       },
                     ]}
                   />
@@ -436,13 +408,7 @@ export default function StationDetailScreen() {
                     style={[
                       styles.gaugeStationDot,
                       {
-                        left: `${Math.min(
-                          95,
-                          Math.max(
-                            5,
-                            ((signedLevel - minSigned) / signedSpan) * 100
-                          )
-                        )}%`,
+                        left: `${stationPct}%`,
                       },
                     ]}
                   />
