@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { fetchStationSeries } from "@/services/api";
+import { fetchStationFacts, fetchStationSeries } from "@/services/api";
 import type { FleetForecastItem } from "@/types/api";
 import type { StationListItem } from "@/types/station";
 import {
   STALE_AGE_DAYS,
   classifyDepthMbgl,
-  isFleetItemInactive,
+  isFleetItemDelayed,
   type SeverityInfo,
 } from "../utils/severity";
 import {
@@ -16,12 +16,13 @@ import {
   type ResolvedStationState,
 } from "../utils/telemetry";
 
-const STORAGE_KEY = "@aquis/reconciled_map_v1";
+const STORAGE_KEY = "@aquis/reconciled_map_v2";
 const WORKER_CONCURRENCY = 10;
 const BATCH_FLUSH_SIZE = 48;
 
 export interface ReconciledMapEntry {
-  isLive: boolean;
+  hasWaterData: boolean;
+  isDelayedFeed: boolean;
   latestGwl: number | null;
   latestTime: string | null;
   severity: SeverityInfo;
@@ -67,7 +68,8 @@ export function useReconciledFleet({
   const markStationVerified = useCallback(
     (slug: string, resolved: ResolvedStationState) => {
       const entry: ReconciledMapEntry = {
-        isLive: resolved.hasLiveTelemetry,
+        hasWaterData: resolved.hasWaterData,
+        isDelayedFeed: resolved.isDelayedFeed,
         latestGwl: resolved.effectiveRawGwl,
         latestTime: resolved.effectiveLastDate,
         severity: resolved.severity,
@@ -76,7 +78,8 @@ export function useReconciledFleet({
         const existing = prev[slug];
         if (
           existing &&
-          existing.isLive === entry.isLive &&
+          existing.hasWaterData === entry.hasWaterData &&
+          existing.isDelayedFeed === entry.isDelayedFeed &&
           existing.severity.tier === entry.severity.tier &&
           existing.latestTime === entry.latestTime
         ) {
@@ -123,8 +126,8 @@ export function useReconciledFleet({
         setReconciledMap((prev) => ({ ...initialEntries, ...prev }));
       }
 
-      // Queue 1 (priority): stations marked offline/unreliable/missing by fleet scan
-      // Queue 2 (precision): live fleet stations whose anchor_time is >7d behind datasetLast
+      // Queue 1: stations missing/delayed/unreliable in Nov-1 fleet scan
+      // Queue 2: active fleet stations whose anchor_time is >7d older than datasetLast
       const phase1: string[] = [];
       const phase2: string[] = [];
 
@@ -133,7 +136,7 @@ export function useReconciledFleet({
         if (initialEntries[s.slug]) continue;
 
         const fi = fleetMap.get(s.slug);
-        if (isFleetItemInactive(fi, dsKey)) {
+        if (isFleetItemDelayed(fi, dsKey)) {
           phase1.push(s.slug);
         } else {
           const anchorAge = daysBetweenIso(fi?.anchor_time, dsKey);
@@ -215,14 +218,47 @@ export function useReconciledFleet({
             });
             const clean = sanitizeRecentSeries(res.points);
             const latest = clean.length > 0 ? clean[clean.length - 1] : null;
-            const age = latest ? daysBetweenIso(latest.time, dsKey) : null;
-            const isLive = latest != null && (age == null || age <= STALE_AGE_DAYS);
-            pendingBatch[slug] = {
-              isLive,
-              latestGwl: isLive && latest ? latest.gwl : null,
-              latestTime: isLive && latest ? latest.time : null,
-              severity: isLive && latest ? classifyDepthMbgl(latest.gwl) : classifyDepthMbgl(null),
-            };
+
+            if (latest) {
+              const age = daysBetweenIso(latest.time, dsKey);
+              const delayed = age != null && age > STALE_AGE_DAYS;
+              pendingBatch[slug] = {
+                hasWaterData: true,
+                isDelayedFeed: delayed,
+                latestGwl: latest.gwl,
+                latestTime: latest.time,
+                severity: classifyDepthMbgl(latest.gwl),
+              };
+            } else {
+              // No readings inside last 45d — verify historical water-level reading via fleet anchor or /stations/<slug>
+              const fi = fleetMap.get(slug);
+              let fallbackGwl =
+                fi?.anchor != null && Number.isFinite(fi.anchor) && Math.abs(fi.anchor) <= 60
+                  ? fi.anchor
+                  : null;
+              let fallbackTime = fi?.anchor_time ?? null;
+
+              if (fallbackGwl == null) {
+                try {
+                  const facts = await fetchStationFacts(slug);
+                  if (facts?.last != null && Number.isFinite(facts.last)) {
+                    fallbackGwl = facts.last;
+                    fallbackTime = facts.last_date ?? fallbackTime;
+                  }
+                } catch {
+                  // Keep fallbackGwl if facts request fails
+                }
+              }
+
+              const hasData = fallbackGwl != null && Number.isFinite(fallbackGwl);
+              pendingBatch[slug] = {
+                hasWaterData: hasData,
+                isDelayedFeed: hasData,
+                latestGwl: fallbackGwl,
+                latestTime: fallbackTime,
+                severity: classifyDepthMbgl(hasData ? fallbackGwl : null),
+              };
+            }
           } catch {
             // Leave fallback classification on transient network error
           }

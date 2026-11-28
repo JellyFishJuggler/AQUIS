@@ -12,6 +12,7 @@ import {
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useStations } from "@/hooks";
 import { setPendingSlug } from "@/utils/pendingSlug";
+import { getStoredUserName } from "@/utils/onboarding";
 import { colors, typography } from "@/constants/colors";
 import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import type { StationListItem } from "@/types/station";
@@ -61,7 +62,9 @@ function StationCard({
           <Text style={s.stationName} numberOfLines={2} ellipsizeMode="tail">
             {item.station}
           </Text>
-          <Text style={s.stationDistrict} numberOfLines={1} ellipsizeMode="tail">{item.district}</Text>
+          <Text style={s.stationDistrict} numberOfLines={1} ellipsizeMode="tail">
+            {item.district}
+          </Text>
         </View>
         <TouchableOpacity
           style={s.exploreBtn}
@@ -86,30 +89,43 @@ export default function StationSearchScreen() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedDistrict, setSelectedDistrict] = useState<string | null>(null);
   const [sortAsc, setSortAsc] = useState(false);
+  const [userName, setUserName] = useState("Explorer");
   const inputRef = useRef<TextInput>(null);
 
   useEffect(() => {
+    getStoredUserName().then((n) => {
+      if (n) setUserName(n);
+    });
     setTimeout(() => inputRef.current?.focus(), 300);
   }, []);
 
+  const initials =
+    userName
+      .split(" ")
+      .filter(Boolean)
+      .map((w) => w[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2) || "A";
+
   const districts = useMemo(() => {
-    const set = new Set(stations.map((s) => s.district).filter(Boolean));
+    const set = new Set(stations.map((st) => st.district).filter(Boolean));
     return Array.from(set).sort();
   }, [stations]);
 
   const filtered = useMemo(() => {
-    let list = stations.filter((s) => s.slug);
+    let list = stations.filter((st) => st.slug);
 
     if (selectedDistrict) {
-      list = list.filter((s) => s.district === selectedDistrict);
+      list = list.filter((st) => st.district === selectedDistrict);
     }
 
     if (searchQuery.trim()) {
       list = list
-        .map((s) => ({ s, score: scoreStation(s, searchQuery) }))
+        .map((st) => ({ st, score: scoreStation(st, searchQuery) }))
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score)
-        .map((x) => x.s);
+        .map((x) => x.st);
     } else {
       list.sort((a, b) => {
         const cmp = (b.last_ts ?? "").localeCompare(a.last_ts ?? "");
@@ -121,7 +137,7 @@ export default function StationSearchScreen() {
   }, [stations, searchQuery, selectedDistrict, sortAsc]);
 
   const activeCount = useMemo(
-    () => stations.filter((s) => s.slug).length,
+    () => stations.filter((st) => st.slug).length,
     [stations]
   );
 
@@ -129,12 +145,9 @@ export default function StationSearchScreen() {
     setSortAsc((prev) => !prev);
   }, []);
 
-  const handleDistrictChip = useCallback(
-    (district: string) => {
-      setSelectedDistrict((prev) => (prev === district ? null : district));
-    },
-    []
-  );
+  const handleDistrictChip = useCallback((district: string) => {
+    setSelectedDistrict((prev) => (prev === district ? null : district));
+  }, []);
 
   const renderItem = useCallback(
     ({ item }: { item: StationListItem }) => (
@@ -171,16 +184,21 @@ export default function StationSearchScreen() {
         keyExtractor={keyExtractor}
         renderItem={renderItem}
         ListHeaderComponent={
-          <>
-            <View style={[s.header, { paddingTop: insets.top + spacing.sm }]}>
-              <View>
-                <Text style={s.greeting}>Hello, User</Text>
-                <Text style={s.countTitle}>
-                  {activeCount} Active DWLR
-                </Text>
+          <View style={{ paddingTop: insets.top + spacing.xs }}>
+            <View style={s.header}>
+              <TouchableOpacity
+                style={s.backBtn}
+                onPress={() => router.back()}
+                activeOpacity={0.75}
+              >
+                <Text style={s.backArrow}>←</Text>
+              </TouchableOpacity>
+              <View style={{ flex: 1 }}>
+                <Text style={s.greeting}>Hello, {userName}</Text>
+                <Text style={s.countTitle}>{activeCount} DWLR Stations</Text>
               </View>
               <View style={s.avatarCircle}>
-                <Text style={s.avatarText}>U</Text>
+                <Text style={s.avatarText}>{initials}</Text>
               </View>
             </View>
 
@@ -225,10 +243,7 @@ export default function StationSearchScreen() {
                 contentContainerStyle={s.chipsRow}
                 renderItem={({ item: d }) => (
                   <TouchableOpacity
-                    style={[
-                      s.chip,
-                      selectedDistrict === d && s.chipActive,
-                    ]}
+                    style={[s.chip, selectedDistrict === d && s.chipActive]}
                     onPress={() => handleDistrictChip(d)}
                   >
                     <Text
@@ -250,7 +265,7 @@ export default function StationSearchScreen() {
                 <Text style={s.loadingText}>Loading stations...</Text>
               </View>
             )}
-          </>
+          </View>
         }
         ListEmptyComponent={
           !stationsLoading ? (
@@ -282,41 +297,64 @@ const s = StyleSheet.create({
 
   header: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.md,
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    borderRadius: 20,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    gap: spacing.sm,
+    ...elevation.medium,
+  },
+  backBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.glassTintBlue,
+    borderWidth: 1,
+    borderColor: colors.glassBorderSubtle,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  backArrow: {
+    fontSize: 16,
+    color: colors.textPrimary,
+    fontWeight: "600",
   },
   greeting: {
-    ...typography.body,
-    color: colors.textMuted,
-    fontSize: 14,
-    marginBottom: spacing.xxs,
+    ...typography.bodySm,
+    color: colors.textSecondary,
+    fontWeight: "500",
+    marginBottom: 1,
   },
   countTitle: {
     ...typography.headlineLg,
     color: colors.textPrimary,
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: "700",
   },
   avatarCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: colors.primary,
     justifyContent: "center",
     alignItems: "center",
   },
   avatarText: {
     color: colors.onPrimary,
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: "700",
   },
 
   searchRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     gap: spacing.sm,
     marginBottom: spacing.sm,
   },
@@ -324,16 +362,16 @@ const s = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.surface,
-    borderRadius: radii.full,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 16,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.sm + 1,
     gap: spacing.sm,
-    ...elevation.low,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
+    ...elevation.low,
   },
-  searchIcon: { fontSize: 16 },
+  searchIcon: { fontSize: 15 },
   searchInput: {
     flex: 1,
     fontSize: 14,
@@ -347,32 +385,33 @@ const s = StyleSheet.create({
     paddingHorizontal: spacing.xs,
   },
   sortBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.surface,
+    width: 44,
+    height: 44,
+    borderRadius: 16,
+    backgroundColor: colors.glassSurfaceStrong,
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
+    ...elevation.low,
   },
   sortIcon: { fontSize: 16, color: colors.textSecondary },
 
   chipsScrollWrap: { maxHeight: 44, marginBottom: spacing.xs },
   chipsRow: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     gap: spacing.xs,
     paddingVertical: spacing.xs,
   },
   chip: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurface,
     borderRadius: radii.full,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
   },
   chipActive: {
     backgroundColor: colors.primary,
@@ -396,7 +435,7 @@ const s = StyleSheet.create({
   loadingText: { ...typography.bodySm, color: colors.textMuted },
 
   listContent: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingBottom: BOTTOM_NAV_CLEARANCE,
   },
 

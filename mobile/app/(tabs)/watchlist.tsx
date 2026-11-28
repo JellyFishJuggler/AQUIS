@@ -10,15 +10,13 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { useRouter } from "expo-router";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useStations } from "@/hooks";
+import { getStoredUserName } from "@/utils/onboarding";
 import { colors, typography } from "@/constants/colors";
-import { spacing, radii, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
+import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { StationListItem } from "@/types/station";
-
-const STORAGE_KEY_NAME = "aquis_user_name";
 
 export default function WatchlistScreen() {
   const insets = useSafeAreaInsets();
@@ -27,10 +25,10 @@ export default function WatchlistScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [sortMode, setSortMode] = useState<"latest" | "name" | "district">("latest");
   const [selectedDistrict, setSelectedDistrict] = useState<string | null>(null);
-  const [userName, setUserName] = useState("Researcher");
+  const [userName, setUserName] = useState("Explorer");
 
   useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY_NAME).then((n) => {
+    getStoredUserName().then((n) => {
       if (n) setUserName(n);
     });
   }, []);
@@ -52,13 +50,23 @@ export default function WatchlistScreen() {
       list = list.filter((s) => s.district === selectedDistrict);
     }
     if (sortMode === "name") list.sort((a, b) => a.station.localeCompare(b.station));
-    else if (sortMode === "district") list.sort((a, b) => a.district.localeCompare(b.district) || a.station.localeCompare(b.station));
+    else if (sortMode === "district")
+      list.sort(
+        (a, b) =>
+          a.district.localeCompare(b.district) || a.station.localeCompare(b.station)
+      );
     else list.sort((a, b) => (b.last_ts ?? "").localeCompare(a.last_ts ?? ""));
     return list;
   }, [stations, sortMode, selectedDistrict]);
 
   const stationCount = filtered.length;
-  const initials = userName.split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
+  const initials = userName
+    .split(" ")
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2) || "A";
 
   if (loading && stationCount === 0) {
     return (
@@ -79,10 +87,14 @@ export default function WatchlistScreen() {
         <View style={styles.errorContainer}>
           <Text style={styles.errorTitle}>Unable to reach ML service</Text>
           <Text style={styles.errorText}>
-            {error.body?.detail ?? error.body?.error ?? "Network error"}.
-            Check that the tunnel is running and try again.
+            {error.body?.detail ?? error.body?.error ?? "Network error"}. Check that
+            the tunnel is running and try again.
           </Text>
-          <TouchableOpacity style={styles.retryButton} onPress={() => refetch()} activeOpacity={0.7}>
+          <TouchableOpacity
+            style={styles.retryButton}
+            onPress={() => refetch()}
+            activeOpacity={0.7}
+          >
             <Text style={styles.retryText}>Retry</Text>
           </TouchableOpacity>
         </View>
@@ -98,11 +110,17 @@ export default function WatchlistScreen() {
     >
       <View style={styles.stationHeader}>
         <View style={styles.stationInfo}>
-          <Text style={styles.stationName} numberOfLines={1} ellipsizeMode="tail">{item.station}</Text>
-          <Text style={styles.stationSlug} numberOfLines={1} ellipsizeMode="tail">{item.slug ?? "—"}</Text>
+          <Text style={styles.stationName} numberOfLines={1} ellipsizeMode="tail">
+            {item.station}
+          </Text>
+          <Text style={styles.stationSlug} numberOfLines={1} ellipsizeMode="tail">
+            {item.slug ?? "—"}
+          </Text>
         </View>
         <View style={styles.stationBadge}>
-          <Text style={styles.stationBadgeText} numberOfLines={1}>{item.district}</Text>
+          <Text style={styles.stationBadgeText} numberOfLines={1}>
+            {item.district}
+          </Text>
         </View>
       </View>
       <View style={styles.stationFooter}>
@@ -117,15 +135,15 @@ export default function WatchlistScreen() {
   );
 
   const listHeader = (
-    <View>
-      <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
+    <View style={{ paddingTop: insets.top + spacing.xs }}>
+      <View style={styles.header}>
         <View style={styles.headerLeft}>
           <Text style={styles.greeting}>Hello, {userName}</Text>
-          <Text style={styles.headerTitle}>{stationCount} Active DWLR</Text>
+          <Text style={styles.headerTitle}>{stationCount} DWLR Stations</Text>
         </View>
-        <TouchableOpacity style={styles.avatar}>
+        <View style={styles.avatar}>
           <Text style={styles.avatarText}>{initials}</Text>
-        </TouchableOpacity>
+        </View>
       </View>
 
       <View style={styles.searchRow}>
@@ -135,13 +153,25 @@ export default function WatchlistScreen() {
           onPress={() => router.push("/station-search")}
         >
           <Text style={styles.searchIcon}>🔍</Text>
-          <Text style={styles.searchPlaceholder}>Search stations, districts, or slugs...</Text>
+          <Text style={styles.searchPlaceholder}>
+            Search stations, districts, or slugs...
+          </Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.sortBtn}
-          onPress={() => setSortMode(sortMode === "latest" ? "name" : sortMode === "name" ? "district" : "latest")}
+          onPress={() =>
+            setSortMode(
+              sortMode === "latest"
+                ? "name"
+                : sortMode === "name"
+                ? "district"
+                : "latest"
+            )
+          }
         >
-          <Text style={styles.sortBtnText}>{sortMode === "latest" ? "↕" : sortMode === "name" ? "A-Z" : "D"}</Text>
+          <Text style={styles.sortBtnText}>
+            {sortMode === "latest" ? "↕" : sortMode === "name" ? "A-Z" : "D"}
+          </Text>
         </TouchableOpacity>
       </View>
 
@@ -153,10 +183,20 @@ export default function WatchlistScreen() {
         contentContainerStyle={styles.chipRow}
         renderItem={({ item: d }) => (
           <TouchableOpacity
-            style={[styles.districtChip, selectedDistrict === d && styles.districtChipActive]}
-            onPress={() => setSelectedDistrict(selectedDistrict === d ? null : d)}
+            style={[
+              styles.districtChip,
+              selectedDistrict === d && styles.districtChipActive,
+            ]}
+            onPress={() =>
+              setSelectedDistrict(selectedDistrict === d ? null : d)
+            }
           >
-            <Text style={[styles.districtChipText, selectedDistrict === d && styles.districtChipTextActive]}>
+            <Text
+              style={[
+                styles.districtChipText,
+                selectedDistrict === d && styles.districtChipTextActive,
+              ]}
+            >
               {d}
             </Text>
           </TouchableOpacity>
@@ -175,11 +215,18 @@ export default function WatchlistScreen() {
         ListHeaderComponent={listHeader}
         ListEmptyComponent={
           !loading && !error ? (
-            <EmptyState title="No stations match" message="Try a different search or district filter." />
+            <EmptyState
+              title="No stations match"
+              message="Try a different search or district filter."
+            />
           ) : null
         }
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.primary}
+          />
         }
         contentContainerStyle={styles.listContent}
       />
@@ -189,40 +236,154 @@ export default function WatchlistScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center", gap: spacing.md },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    gap: spacing.md,
+  },
   loadingText: { ...typography.bodyMd, color: colors.textMuted },
-  errorContainer: { flex: 1, justifyContent: "center", alignItems: "center", padding: spacing.xxl, gap: spacing.md },
-  errorTitle: { ...typography.subheading, color: colors.textPrimary, textAlign: "center" },
-  errorText: { ...typography.bodyMd, color: colors.textMuted, textAlign: "center", lineHeight: 20 },
-  retryButton: { backgroundColor: colors.primary, borderRadius: radii.md, paddingHorizontal: spacing.xl, paddingVertical: spacing.md, marginTop: spacing.sm },
+  errorContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: spacing.xxl,
+    gap: spacing.md,
+  },
+  errorTitle: {
+    ...typography.subheading,
+    color: colors.textPrimary,
+    textAlign: "center",
+  },
+  errorText: {
+    ...typography.bodyMd,
+    color: colors.textMuted,
+    textAlign: "center",
+    lineHeight: 20,
+  },
+  retryButton: {
+    backgroundColor: colors.primary,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+    marginTop: spacing.sm,
+  },
   retryText: { ...typography.labelMd, color: colors.onPrimary, fontWeight: "600" },
   listContent: { paddingBottom: BOTTOM_NAV_CLEARANCE },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: spacing.lg, paddingTop: spacing.xxl + spacing.lg, paddingBottom: spacing.md },
-  headerLeft: { gap: spacing.xs },
-  greeting: { ...typography.body, color: colors.textMuted },
-  headerTitle: { ...typography.headlineMd, color: colors.textPrimary },
-  avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.primary, justifyContent: "center", alignItems: "center" },
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderRadius: 20,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.medium,
+  },
+  headerLeft: { gap: 2 },
+  greeting: { ...typography.bodySm, color: colors.textSecondary, fontWeight: "500" },
+  headerTitle: { ...typography.headlineMd, color: colors.textPrimary, fontSize: 20 },
+  avatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.primary,
+    justifyContent: "center",
+    alignItems: "center",
+  },
   avatarText: { ...typography.labelSm, color: colors.onPrimary, fontWeight: "700" },
-  searchRow: { flexDirection: "row", paddingHorizontal: spacing.lg, gap: spacing.sm, marginBottom: spacing.md },
-  searchBar: { flex: 1, flexDirection: "row", alignItems: "center", backgroundColor: colors.surface, borderRadius: radii.md, paddingHorizontal: spacing.md, gap: spacing.sm, borderWidth: 1, borderColor: colors.border },
+  searchRow: {
+    flexDirection: "row",
+    paddingHorizontal: spacing.md,
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  searchBar: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 16,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 1,
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.low,
+  },
   searchIcon: { fontSize: 14 },
   searchPlaceholder: { ...typography.body, color: colors.textMuted, flex: 1 },
-  sortBtn: { width: 40, height: 40, borderRadius: radii.md, backgroundColor: colors.surface, justifyContent: "center", alignItems: "center", borderWidth: 1, borderColor: colors.border },
+  sortBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 16,
+    backgroundColor: colors.glassSurfaceStrong,
+    justifyContent: "center",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.low,
+  },
   sortBtnText: { ...typography.labelMd, color: colors.textSecondary },
-  chipRow: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: spacing.sm },
-  districtChip: { paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radii.full, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  chipRow: { paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.sm },
+  districtChip: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 1,
+    borderRadius: radii.full,
+    backgroundColor: colors.glassSurface,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+  },
   districtChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   districtChipText: { ...typography.labelSm, color: colors.textSecondary },
   districtChipTextActive: { color: colors.onPrimary },
-  stationCard: { marginHorizontal: spacing.lg, marginBottom: spacing.sm, backgroundColor: colors.surface, borderRadius: radii.lg, padding: spacing.lg, borderWidth: 1, borderColor: colors.border },
-  stationHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: spacing.sm },
+  stationCard: {
+    marginHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  stationHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    marginBottom: spacing.sm,
+  },
   stationInfo: { flex: 1, gap: spacing.xxs },
   stationName: { ...typography.titleMd, color: colors.textPrimary },
   stationSlug: { ...typography.codeMono, color: colors.textMuted, fontSize: 11 },
-  stationBadge: { backgroundColor: colors.surfaceContainerLow, borderRadius: radii.sm, paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs },
-  stationBadgeText: { ...typography.labelSm, color: colors.textSecondary, fontSize: 10 },
-  stationFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  stationTime: { ...typography.bodySm, color: colors.textMuted },
-  exploreBtn: { backgroundColor: colors.primaryLight, borderRadius: radii.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
-  exploreBtnText: { ...typography.labelSm, color: colors.primaryDeep, fontWeight: "600" },
+  stationBadge: {
+    backgroundColor: colors.surfaceContainerLow,
+    borderRadius: radii.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xxs,
+  },
+  stationBadgeText: {
+    ...typography.labelSm,
+    color: colors.textSecondary,
+    fontSize: 10,
+  },
+  stationFooter: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  exploreBtn: {
+    backgroundColor: colors.primaryLight,
+    borderRadius: radii.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  exploreBtnText: {
+    ...typography.labelSm,
+    color: colors.primaryDeep,
+    fontWeight: "600",
+  },
 });

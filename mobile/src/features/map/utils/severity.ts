@@ -22,7 +22,7 @@ export interface SeverityInfo {
   isInactive: boolean;
 }
 
-/** Stations whose last gov telemetry reading is older than 45 days are treated as inactive/stale. */
+/** Threshold (days) used purely to flag a "Delayed Feed" sync notice — never hides available water-level data. */
 export const STALE_AGE_DAYS = 45;
 
 export const SEVERITY_META: Record<SeverityTier, SeverityInfo> = {
@@ -88,10 +88,10 @@ export const SEVERITY_META: Record<SeverityTier, SeverityInfo> = {
   },
   inactive: {
     tier: "inactive",
-    label: "No Live Data",
-    shortLabel: "Offline",
-    rangeLabel: "Outdated",
-    description: "Government telemetry not updated recently",
+    label: "No Water Data",
+    shortLabel: "No Data",
+    rangeLabel: "Unavailable",
+    description: "Zero valid water-level readings returned by server",
     color: colors.severityInactive,
     bgColor: colors.severityInactiveBg,
     borderColor: colors.severityInactiveBorder,
@@ -111,7 +111,7 @@ export const SEVERITY_FILTER_ORDER: SeverityTier[] = [
 
 /**
  * Classify a station's Indian CGWB groundwater depth severity from a depth reading.
- * Magnitude (Math.abs) is used because telemetry mixes negative (-mbgl) and positive (mbgl) conventions.
+ * ONLY null/non-finite (no water-level data) classifies as `inactive`.
  */
 export function classifyDepthMbgl(rawLevel: number | null | undefined): SeverityInfo {
   if (rawLevel == null || !Number.isFinite(rawLevel)) {
@@ -140,11 +140,9 @@ function computeAgeDays(olderIso: string | null | undefined, newerIso: string | 
 }
 
 /**
- * Determine if a station's fleet forecast record is stale/unreliable/missing live data.
- * Also compares `anchor_time` against `datasetLast` to catch anchors that drifted >45 days
- * after the fleet scan snapshot was generated.
+ * Determine whether a station's fleet forecast record is missing water-level data or delayed.
  */
-export function isFleetItemInactive(
+export function isFleetItemDelayed(
   item: FleetForecastItem | undefined,
   datasetLast?: string | null
 ): boolean {
@@ -160,14 +158,15 @@ export function isFleetItemInactive(
 }
 
 /**
- * Classify a station for map rendering from its fleet forecast entry.
+ * Classify a station from its fleet entry based on water-level availability first:
+ * any valid numeric anchor classifies into its true CGWB depth tier; only missing data is `inactive`.
  */
 export function classifyFleetStation(
   item: FleetForecastItem | undefined,
-  datasetLast?: string | null
+  _datasetLast?: string | null
 ): SeverityInfo {
-  if (isFleetItemInactive(item, datasetLast)) {
+  if (!item || item.anchor == null || !Number.isFinite(item.anchor)) {
     return SEVERITY_META.inactive;
   }
-  return classifyDepthMbgl(item!.anchor);
+  return classifyDepthMbgl(item.anchor);
 }
