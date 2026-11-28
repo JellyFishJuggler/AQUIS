@@ -112,30 +112,47 @@ export function ForecastChartCanvas({
   const plotW = Math.max(10, width - padding.left - padding.right);
   const plotH = Math.max(10, height - padding.top - padding.bottom);
 
-  // 2. Compute default domain if not provided
+  // 2. Compute default domain if not provided (focus on q50 deviation so curve is never flat)
   const activeDomain = useMemo<ChartDomain>(() => {
     if (propDomain) return propDomain;
 
     const dayMin = 0;
     const dayMax = 30;
 
-    const allVals = validData.flatMap((p) => [p.q05, p.q50, p.q95]);
-    if (anchor != null && Number.isFinite(anchor)) {
-      allVals.push(anchor);
-    }
-
-    if (allVals.length === 0) {
+    if (validData.length === 0) {
       return { dayMin, dayMax, yMin: -20, yMax: -10 };
     }
 
-    const rawMin = Math.min(...allVals);
-    const rawMax = Math.max(...allVals);
-    const rawSpan = rawMax - rawMin;
-    const pad = Math.max(0.35, rawSpan * 0.15);
-    const yMin = rawMin - pad;
-    const yMax = rawMax + pad;
+    const rawFirst = validData[0].q50;
+    const alignedAnchor =
+      anchor != null && Number.isFinite(anchor)
+        ? rawFirst < 0 && anchor > 0
+          ? -Math.abs(anchor)
+          : rawFirst >= 0 && anchor < 0
+          ? Math.abs(anchor)
+          : anchor
+        : null;
 
-    return { dayMin, dayMax, yMin, yMax };
+    const q50Vals = validData.map((p) => p.q50);
+    if (alignedAnchor != null) q50Vals.push(alignedAnchor);
+    const q50Min = Math.min(...q50Vals);
+    const q50Max = Math.max(...q50Vals);
+    const q50Span = q50Max - q50Min;
+
+    const envVals = validData.flatMap((p) => [p.q05, p.q50, p.q95]);
+    if (alignedAnchor != null) envVals.push(alignedAnchor);
+    const envMin = Math.min(...envVals);
+    const envMax = Math.max(...envVals);
+    const envSpan = envMax - envMin;
+
+    // If envelope is within 3x of q50 movement, show full envelope; otherwise zoom to q50 deviation
+    const useEnv = q50Span === 0 ? envSpan <= 1.5 : envSpan <= Math.max(0.5, q50Span * 3.5);
+    const baseMin = useEnv ? envMin : q50Min;
+    const baseMax = useEnv ? envMax : q50Max;
+    const baseSpan = baseMax - baseMin;
+    const pad = Math.max(0.015, baseSpan * 0.2);
+
+    return { dayMin, dayMax, yMin: baseMin - pad, yMax: baseMax + pad };
   }, [propDomain, validData, anchor]);
 
   // Coordinate mapping functions (linear in time)

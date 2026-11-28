@@ -116,13 +116,6 @@ export function ForecastStationPicker({
           const fleet = s.slug ? fleetMap.get(s.slug) : undefined;
           const severity =
             reconciled?.severity ?? classifyDepthMbgl(fleet?.anchor ?? null);
-          const day30Pred = fleet?.q50_level ?? null;
-          const predDepth =
-            day30Pred != null && Number.isFinite(day30Pred)
-              ? Math.abs(day30Pred)
-              : null;
-          const change30d = fleet?.change_30d_m ?? null;
-          const isRising = change30d != null && change30d >= 0;
 
           return (
             <TouchableOpacity
@@ -159,41 +152,6 @@ export function ForecastStationPicker({
               </View>
 
               <View style={styles.cardBottomRow}>
-                <View style={styles.metricsGroup}>
-                  <View style={styles.metricPill}>
-                    <Text style={styles.metricLabel}>30D Pred</Text>
-                    <Text style={styles.metricValue}>
-                      {predDepth != null ? `${predDepth.toFixed(2)} mbgl` : "N/A"}
-                    </Text>
-                  </View>
-                  {change30d != null && Number.isFinite(change30d) && (
-                    <View
-                      style={[
-                        styles.trendPill,
-                        {
-                          backgroundColor: isRising
-                            ? colors.positiveBg
-                            : colors.negativeBg,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.trendText,
-                          {
-                            color: isRising
-                              ? colors.positiveText
-                              : colors.negativeText,
-                          },
-                        ]}
-                      >
-                        {change30d >= 0 ? "+" : ""}
-                        {change30d.toFixed(2)}m
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
                 <View style={styles.exploreBtn}>
                   <Text style={styles.exploreBtnText}>Forecast →</Text>
                 </View>
@@ -319,8 +277,7 @@ const styles = StyleSheet.create({
   cardBottomRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
+    justifyContent: "flex-end",
   },
   metricsGroup: {
     flexDirection: "row",

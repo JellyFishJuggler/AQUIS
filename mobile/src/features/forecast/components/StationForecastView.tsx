@@ -59,16 +59,17 @@ export function StationForecastView({
   const anchorGwl = Math.abs(forecastAny?.anchor_gwl ?? facts?.last ?? 0);
   const rawDay30Pred =
     forecast?.trajectory_30d?.level ?? facts?.forecast?.day30_pred ?? null;
+  const currentDepth =
+    facts?.last != null && Number.isFinite(facts.last)
+      ? Math.abs(facts.last)
+      : null;
   const day30Pred =
     rawDay30Pred != null && Number.isFinite(rawDay30Pred)
       ? Math.abs(rawDay30Pred)
       : null;
   const change30d =
-    rawDay30Pred != null &&
-    Number.isFinite(rawDay30Pred) &&
-    facts?.last != null &&
-    Number.isFinite(facts.last)
-      ? rawDay30Pred - facts.last
+    day30Pred != null && currentDepth != null
+      ? day30Pred - currentDepth
       : (facts?.forecast?.change_30d_pred ?? 0);
   const direction = facts?.forecast?.direction ?? "stable";
   const isRising = change30d >= 0;

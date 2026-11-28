@@ -93,22 +93,42 @@ export function ForecastChartModal({
 
   // Initial Full 30-Day Domain Calculation
   const defaultDomain = useMemo<ChartDomain>(() => {
-    const allVals = validData.flatMap((p) => [p.q05, p.q50, p.q95]);
-    if (anchor != null && Number.isFinite(anchor)) {
-      allVals.push(anchor);
-    }
-    if (allVals.length === 0) {
+    if (validData.length === 0) {
       return { dayMin: 0, dayMax: 30, yMin: -20, yMax: -10 };
     }
-    const rawMin = Math.min(...allVals);
-    const rawMax = Math.max(...allVals);
-    const span = rawMax - rawMin;
-    const pad = Math.max(0.35, span * 0.15);
+    const rawFirst = validData[0].q50;
+    const alignedAnchor =
+      anchor != null && Number.isFinite(anchor)
+        ? rawFirst < 0 && anchor > 0
+          ? -Math.abs(anchor)
+          : rawFirst >= 0 && anchor < 0
+          ? Math.abs(anchor)
+          : anchor
+        : null;
+
+    const q50Vals = validData.map((p) => p.q50);
+    if (alignedAnchor != null) q50Vals.push(alignedAnchor);
+    const q50Min = Math.min(...q50Vals);
+    const q50Max = Math.max(...q50Vals);
+    const q50Span = q50Max - q50Min;
+
+    const envVals = validData.flatMap((p) => [p.q05, p.q50, p.q95]);
+    if (alignedAnchor != null) envVals.push(alignedAnchor);
+    const envMin = Math.min(...envVals);
+    const envMax = Math.max(...envVals);
+    const envSpan = envMax - envMin;
+
+    const useEnv = q50Span === 0 ? envSpan <= 1.5 : envSpan <= Math.max(0.5, q50Span * 3.5);
+    const baseMin = useEnv ? envMin : q50Min;
+    const baseMax = useEnv ? envMax : q50Max;
+    const baseSpan = baseMax - baseMin;
+    const pad = Math.max(0.015, baseSpan * 0.2);
+
     return {
       dayMin: 0,
       dayMax: 30,
-      yMin: rawMin - pad,
-      yMax: rawMax + pad,
+      yMin: baseMin - pad,
+      yMax: baseMax + pad,
     };
   }, [validData, anchor]);
 
@@ -417,7 +437,7 @@ export function ForecastChartModal({
         {/* ─── MODAL HEADER ────────────────────────────────────────── */}
         <View style={styles.headerRow}>
           <View style={styles.headerTitleWrap}>
-            <Text style={styles.stationTitle} numberOfLines={1}>
+            <Text style={styles.stationTitle}>
               {stationName}
             </Text>
             <View style={styles.subtitleRow}>
@@ -490,21 +510,21 @@ export function ForecastChartModal({
                   <View style={styles.tooltipRow}>
                     <Text style={styles.tooltipLabel}>q50 Median:</Text>
                     <Text style={styles.tooltipValBold}>
-                      {activePt.q50.toFixed(2)} mbgl
+                      {Math.abs(activePt.q50).toFixed(2)} mbgl
                     </Text>
                   </View>
 
                   <View style={styles.tooltipRow}>
                     <Text style={styles.tooltipLabel}>90% Env:</Text>
                     <Text style={styles.tooltipValMuted}>
-                      {activePt.q05.toFixed(2)}m – {activePt.q95.toFixed(2)}m
+                      {Math.abs(activePt.q05).toFixed(2)}m – {Math.abs(activePt.q95).toFixed(2)}m
                     </Text>
                   </View>
 
                   <View style={styles.tooltipRow}>
                     <Text style={styles.tooltipLabel}>Band Width:</Text>
                     <Text style={styles.tooltipValMuted}>
-                      {(activePt.q95 - activePt.q05).toFixed(2)}m
+                      {Math.abs(activePt.q95 - activePt.q05).toFixed(2)}m
                     </Text>
                   </View>
 
@@ -692,12 +712,12 @@ const styles = StyleSheet.create({
   },
   tooltipCard: {
     position: "absolute",
-    width: 186,
-    backgroundColor: colors.chartDarkSurface,
+    width: 190,
+    backgroundColor: colors.surface,
     borderRadius: radii.md,
-    padding: spacing.sm,
+    padding: spacing.sm + 2,
     borderWidth: 1,
-    borderColor: colors.chartDarkBorder,
+    borderColor: colors.border,
     ...elevation.high,
     zIndex: 99,
   },
@@ -705,19 +725,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    borderBottomWidth: 0.8,
-    borderBottomColor: colors.chartDarkDivider,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
     paddingBottom: 4,
     marginBottom: 4,
   },
   tooltipDayTitle: {
     fontSize: 11,
     fontWeight: "700",
-    color: colors.chartCyanBright,
+    color: colors.primaryDeep,
   },
   tooltipDateText: {
     fontSize: 9.5,
-    color: colors.chartDarkMuted,
+    color: colors.textMuted,
   },
   tooltipRow: {
     flexDirection: "row",
@@ -726,18 +746,18 @@ const styles = StyleSheet.create({
     marginVertical: 1,
   },
   tooltipLabel: {
-    fontSize: 9,
-    color: colors.chartDarkMuted,
+    fontSize: 9.5,
+    color: colors.textMuted,
     fontWeight: "500",
   },
   tooltipValBold: {
-    fontSize: 9.5,
+    fontSize: 10,
     fontWeight: "700",
-    color: colors.onPrimary,
+    color: colors.textPrimary,
   },
   tooltipValMuted: {
-    fontSize: 9,
-    color: colors.chartDarkText,
+    fontSize: 9.5,
+    color: colors.textSecondary,
   },
   tooltipZoneWrap: {
     flexDirection: "row",
@@ -745,8 +765,8 @@ const styles = StyleSheet.create({
     gap: 4,
     marginTop: 4,
     paddingTop: 4,
-    borderTopWidth: 0.8,
-    borderTopColor: colors.chartDarkDividerSubtle,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
   },
   tooltipZoneDot: {
     width: 6,
@@ -754,9 +774,9 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   tooltipZoneText: {
-    fontSize: 8.5,
+    fontSize: 9,
     fontWeight: "600",
-    color: colors.chartDarkSubtext,
+    color: colors.textSecondary,
   },
   footerToolbar: {
     flexDirection: "row",
