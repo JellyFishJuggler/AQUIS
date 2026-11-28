@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useLocalSearchParams } from "expo-router";
 import {
+  useApiHealth,
   useStations,
   useFleetForecasts,
   useStationFactsBySlug,
@@ -8,6 +9,7 @@ import {
 } from "@/hooks";
 import { ForecastStationPicker } from "@/features/forecast/components/ForecastStationPicker";
 import { StationForecastView } from "@/features/forecast/components/StationForecastView";
+import { useReconciledFleet } from "@/features/map/hooks/useReconciledFleet";
 import {
   filterAndRankStations,
   haversineKm,
@@ -18,7 +20,16 @@ import type { FleetForecastItem } from "@/types/api";
 export default function ForecastTabScreen() {
   const { slug } = useLocalSearchParams<{ slug?: string }>();
   const { data: stations } = useStations();
+  const { data: healthData } = useApiHealth();
   const { data: fleetData } = useFleetForecasts(2000);
+
+  const datasetLast = healthData?.dataset_last ?? fleetData?.generated_at ?? null;
+  const { reconciledMap } = useReconciledFleet({
+    stations,
+    fleetForecasts: fleetData?.forecasts ?? [],
+    datasetLast,
+    pauseScan: false,
+  });
 
   const [selectedSlug, setSelectedSlug] = useState<string | null>(slug ?? null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -52,7 +63,9 @@ export default function ForecastTabScreen() {
       withSlug = withSlug.filter((s) => s.district === selectedDistrict);
     }
     const direct = filterAndRankStations(withSlug, searchQuery);
-    if (direct.length > 0 || !searchQuery.trim()) return direct;
+    if (direct.length > 0 || !searchQuery.trim()) {
+      return [...direct].sort((a, b) => a.station.localeCompare(b.station));
+    }
     const areas = matchBuiltInAreas(searchQuery);
     if (areas.length > 0) {
       const area = areas[0];
@@ -61,7 +74,8 @@ export default function ForecastTabScreen() {
         .map((s) => ({ s, dist: haversineKm(area.lat, area.lon, s.lat, s.lon) }))
         .sort((a, b) => a.dist - b.dist)
         .slice(0, 20)
-        .map((x) => x.s);
+        .map((x) => x.s)
+        .sort((a, b) => a.station.localeCompare(b.station));
     }
     return [];
   }, [stations, searchQuery, selectedDistrict]);
@@ -93,6 +107,7 @@ export default function ForecastTabScreen() {
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       fleetMap={fleetMap}
+      reconciledMap={reconciledMap}
       onSelectStation={setSelectedSlug}
     />
   );

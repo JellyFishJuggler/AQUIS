@@ -55,18 +55,23 @@ export function StationForecastView({
   const hasForecastData = forecast != null && !forecastError;
   const hasForecastError = !fcLoading && forecastError != null;
 
-  const level = facts?.last ?? 0;
   const forecastAny = forecast as any;
-  const anchorGwl = Math.abs(forecastAny?.anchor_gwl ?? level);
+  const anchorGwl = Math.abs(forecastAny?.anchor_gwl ?? facts?.last ?? 0);
   const rawDay30Pred =
     forecast?.trajectory_30d?.level ?? facts?.forecast?.day30_pred ?? null;
   const day30Pred =
     rawDay30Pred != null && Number.isFinite(rawDay30Pred)
       ? Math.abs(rawDay30Pred)
       : null;
-  const change30d = facts?.forecast?.change_30d_pred ?? 0;
+  const change30d =
+    rawDay30Pred != null &&
+    Number.isFinite(rawDay30Pred) &&
+    facts?.last != null &&
+    Number.isFinite(facts.last)
+      ? rawDay30Pred - facts.last
+      : (facts?.forecast?.change_30d_pred ?? 0);
   const direction = facts?.forecast?.direction ?? "stable";
-  const isRising = direction === "expected rise" || direction === "rising";
+  const isRising = change30d >= 0;
   const trajectory = forecastAny?.trajectory ?? [];
   const confLevel = confLevelLabel(forecastAny);
   const confColor = CONFIDENCE_COLORS[confLevel] ?? colors.textMuted;
