@@ -50,6 +50,9 @@ export default function DriversScreen() {
 
   const drivers: DriverInfo[] = useMemo(() => {
     const seriesDrivers: string[] = series?.drivers ?? [];
+    const allKeys = Array.from(
+      new Set([...seriesDrivers, ...Object.keys(DRIVER_CONFIG)])
+    );
     const factsDrivers: Array<{
       driver: string;
       corr: number;
@@ -60,7 +63,7 @@ export default function DriversScreen() {
     const factsMap = new Map(factsDrivers.map((d) => [d.driver, d]));
     const points = series?.points ?? [];
 
-    return seriesDrivers.map((key) => {
+    return allKeys.map((key) => {
       const config = DRIVER_CONFIG[key] ?? {
         label: key,
         description: key,
@@ -91,10 +94,15 @@ export default function DriversScreen() {
     [drivers]
   );
 
+  const driversMissingData = useMemo(
+    () => drivers.filter((d) => d.pairedCount < 3),
+    [drivers]
+  );
+
   const displayedDrivers =
     activeFilter === "all"
-      ? drivers
-      : drivers.filter((d) => d.key === activeFilter);
+      ? driversWithData
+      : driversWithData.filter((d) => d.key === activeFilter);
 
   const level = facts?.last ?? 0;
   const change30d = facts?.forecast?.change_30d_pred ?? null;
@@ -256,28 +264,54 @@ export default function DriversScreen() {
             ]}
             onPress={() => setActiveFilter("all")}
           >
+            <View
+              style={[
+                s.filterChipDot,
+                {
+                  backgroundColor:
+                    activeFilter === "all" ? colors.onPrimary : colors.positive,
+                },
+              ]}
+            />
             <Text
               style={[
                 s.filterChipText,
                 activeFilter === "all" && s.filterChipTextActive,
               ]}
             >
-              All Drivers ({drivers.length})
+              All Available ({driversWithData.length})
             </Text>
           </TouchableOpacity>
-          {driversWithData.length > 0 && (
+          {driversWithData.map((d) => (
             <TouchableOpacity
-              style={[s.filterChip, s.filterChipWithData]}
-              onPress={() => setActiveFilter("all")}
+              key={d.key}
+              style={[
+                s.filterChip,
+                activeFilter === d.key && s.filterChipActive,
+              ]}
+              onPress={() =>
+                setActiveFilter(activeFilter === d.key ? "all" : d.key)
+              }
             >
               <View
-                style={[s.filterChipDot, { backgroundColor: colors.positive }]}
+                style={[
+                  s.filterChipDot,
+                  {
+                    backgroundColor:
+                      activeFilter === d.key ? colors.onPrimary : d.color,
+                  },
+                ]}
               />
-              <Text style={s.filterChipText}>
-                With Data ({driversWithData.length})
+              <Text
+                style={[
+                  s.filterChipText,
+                  activeFilter === d.key && s.filterChipTextActive,
+                ]}
+              >
+                {d.label}
               </Text>
             </TouchableOpacity>
-          )}
+          ))}
         </ScrollView>
 
         {displayedDrivers
@@ -391,31 +425,44 @@ export default function DriversScreen() {
             );
           })}
 
-        {displayedDrivers.filter((d) => d.pairedCount < 3).length > 0 && (
+        {displayedDrivers.length === 0 && (
+          <View style={s.insufficientCard}>
+            <View style={s.insufficientHeader}>
+              <Text style={s.insufficientIcon}>ℹ️</Text>
+              <Text style={s.insufficientTitle}>No Driver Graphs Available</Text>
+            </View>
+            <Text style={s.insufficientText}>
+              None of the environmental drivers have enough paired observations
+              with groundwater level at this station to plot a graph.
+            </Text>
+          </View>
+        )}
+
+        {driversMissingData.length > 0 && (
           <View style={s.insufficientCard}>
             <View style={s.insufficientHeader}>
               <Text style={s.insufficientIcon}>⚠</Text>
-              <Text style={s.insufficientTitle}>Insufficient Data for Charts</Text>
+              <Text style={s.insufficientTitle}>
+                Drivers Not Present ({driversMissingData.length})
+              </Text>
             </View>
             <Text style={s.insufficientText}>
-              The following parameters lack enough paired observations (need ≥3)
-              with GWL to generate a chart at this station:
+              The following environmental drivers do not have sufficient sensor
+              observations at this station and are omitted from graphs above:
             </Text>
-            {displayedDrivers
-              .filter((d) => d.pairedCount < 3)
-              .map((d) => (
-                <View key={d.key} style={s.insufficientRow}>
-                  <View
-                    style={[s.insufficientDot, { backgroundColor: d.color }]}
-                  />
-                  <Text style={s.insufficientParam}>{d.label}</Text>
-                  <Text style={s.insufficientCount}>
-                    {d.pairedCount === 0
-                      ? "No data"
-                      : `${d.pairedCount} pt${d.pairedCount !== 1 ? "s" : ""}`}
-                  </Text>
-                </View>
-              ))}
+            {driversMissingData.map((d) => (
+              <View key={d.key} style={s.insufficientRow}>
+                <View
+                  style={[s.insufficientDot, { backgroundColor: d.color }]}
+                />
+                <Text style={s.insufficientParam}>{d.label}</Text>
+                <Text style={s.insufficientCount}>
+                  {d.pairedCount === 0
+                    ? "Not present"
+                    : `Insufficient (${d.pairedCount} pt${d.pairedCount !== 1 ? "s" : ""})`}
+                </Text>
+              </View>
+            ))}
           </View>
         )}
 
@@ -440,16 +487,18 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.glassBorder,
     ...elevation.medium,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 2,
   },
   backBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: colors.surfaceContainerLow,
+    backgroundColor: colors.glassTintBlue,
     justifyContent: "center",
     alignItems: "center",
+    borderWidth: 1,
+    borderColor: colors.glassBorderSubtle,
   },
   backArrow: { fontSize: 18, color: colors.textPrimary },
   topTitle: { ...typography.headlineSm, color: colors.textPrimary },
@@ -481,8 +530,14 @@ const s = StyleSheet.create({
   },
 
   headerSection: {
-    paddingHorizontal: spacing.lg,
+    marginHorizontal: spacing.lg,
     marginBottom: spacing.md,
+    backgroundColor: colors.glassSurfaceSubtle,
+    borderRadius: 20,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.low,
   },
   headerEyebrow: {
     flexDirection: "row",
@@ -524,13 +579,14 @@ const s = StyleSheet.create({
   },
 
   refCard: {
-    backgroundColor: colors.surfaceContainerLow,
+    backgroundColor: colors.glassSurfaceStrong,
     marginHorizontal: spacing.lg,
-    borderRadius: radii.lg,
+    borderRadius: 20,
     padding: spacing.lg,
     marginBottom: spacing.md,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
+    ...elevation.medium,
   },
   refLabel: {
     ...typography.statLabel,
@@ -617,13 +673,14 @@ const s = StyleSheet.create({
   filterChipTextActive: { color: colors.onPrimary },
 
   driverCard: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurfaceStrong,
     marginHorizontal: spacing.lg,
-    borderRadius: radii.lg,
+    borderRadius: 20,
     padding: spacing.lg,
     marginBottom: spacing.md,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
+    ...elevation.medium,
   },
   driverCardHeader: {
     flexDirection: "row",
@@ -733,13 +790,14 @@ const s = StyleSheet.create({
   },
 
   insufficientCard: {
-    backgroundColor: colors.surfaceContainerLow,
+    backgroundColor: colors.glassSurfaceStrong,
     marginHorizontal: spacing.lg,
-    borderRadius: radii.lg,
+    borderRadius: 20,
     padding: spacing.lg,
     marginBottom: spacing.md,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
+    ...elevation.low,
   },
   insufficientHeader: {
     flexDirection: "row",

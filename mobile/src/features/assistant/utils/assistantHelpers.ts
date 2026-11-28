@@ -9,6 +9,8 @@ export interface ChatMessage {
   mentions?: string[];
   showRecoveryCurve?: boolean;
   showSpatialMatrix?: boolean;
+  isError?: boolean;
+  retryQuestion?: string;
   timestamp: Date;
 }
 
@@ -16,6 +18,7 @@ export const SUGGESTED_QUESTIONS = [
   "Is the groundwater level rising?",
   "What is the 30-day forecast?",
   "How does this compare to district average?",
+  "Which drivers affect this station most?",
 ];
 
 export function extractStationCode(slug: string): string {

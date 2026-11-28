@@ -13,8 +13,9 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
+import { useRouter } from "expo-router";
 import { colors, typography } from "@/constants/colors";
-import { spacing, radii, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
+import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import { postAssistantChat } from "@/services/api";
 import { consumePendingSlug } from "@/utils/pendingSlug";
 import {
@@ -37,8 +38,10 @@ import { StationContextCard } from "@/features/assistant/components/StationConte
 import { RecoveryCurveCard } from "@/features/assistant/components/RecoveryCurveCard";
 import { SpatialDispersionCard } from "@/features/assistant/components/SpatialDispersionCard";
 import { MentionChips } from "@/features/assistant/components/MentionChips";
+import { FormattedAssistantText } from "@/features/assistant/components/FormattedAssistantText";
 
 export default function AssistantScreen() {
+  const router = useRouter();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -81,7 +84,12 @@ export default function AssistantScreen() {
     return list;
   }, [allStations, searchQuery, selectedDistrict]);
 
-  const { data: facts } = useStationFactsBySlug(selectedSlug);
+  const {
+    data: facts,
+    loading: factsLoading,
+    error: factsError,
+    refetch: refetchFacts,
+  } = useStationFactsBySlug(selectedSlug);
   const { data: forecast } = useForecast(selectedSlug);
   const { data: series } = useStationSeries(selectedSlug, { limit: 2000 });
 
@@ -91,7 +99,7 @@ export default function AssistantScreen() {
   );
 
   const sendMessage = async (text?: string) => {
-    const question = (text || input).trim();
+    const question = (text ?? input).trim();
     if (!question || loading || !selectedSlug) return;
 
     const userMsg: ChatMessage = {
@@ -101,7 +109,7 @@ export default function AssistantScreen() {
       timestamp: new Date(),
     };
     setMessages((prev) => [...prev, userMsg]);
-    setInput("");
+    if (!text) setInput("");
     setLoading(true);
 
     try {
@@ -110,15 +118,18 @@ export default function AssistantScreen() {
         station: selectedSlug,
       });
 
+      const answerText = (res?.answer ?? "").trim()
+        || "No analysis was returned for this query. Please try rephrasing.";
+
       const assistantMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
         role: "assistant",
-        text: res.answer,
-        facts: res.facts,
-        stationName: res.station,
-        mentions: res.mentions,
-        showRecoveryCurve: shouldShowRecoveryCurve(question, res.answer),
-        showSpatialMatrix: shouldShowSpatialMatrix(question, res.answer),
+        text: answerText,
+        facts: res?.facts,
+        stationName: res?.station,
+        mentions: res?.mentions,
+        showRecoveryCurve: shouldShowRecoveryCurve(question, answerText),
+        showSpatialMatrix: shouldShowSpatialMatrix(question, answerText),
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, assistantMsg]);
@@ -126,7 +137,9 @@ export default function AssistantScreen() {
       const errorMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
         role: "assistant",
-        text: "Assistant unavailable — ML service is starting up.",
+        text: "Unable to reach the ML Assistant right now. Please check your connection or retry.",
+        isError: true,
+        retryQuestion: question,
         timestamp: new Date(),
       };
       setMessages((prev) => [...prev, errorMsg]);
@@ -150,6 +163,7 @@ export default function AssistantScreen() {
           setSelectedSlug(slug);
           setMessages([]);
         }}
+        onBack={() => router.back()}
       />
     );
   }
@@ -157,14 +171,35 @@ export default function AssistantScreen() {
   return (
     <View style={s.screen}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.background} />
-      <AssistantHeader district={facts?.district} />
+      <AssistantHeader
+        district={facts?.district}
+        title={facts?.station ?? "ML Assistant"}
+        onBack={() => {
+          setSelectedSlug(null);
+          setMessages([]);
+        }}
+      />
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         keyboardVerticalOffset={0}
       >
-        {facts && (
+        {factsLoading && !facts ? (
+          <View style={s.contextLoading}>
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text style={s.contextLoadingText}>Loading station telemetry...</Text>
+          </View>
+        ) : factsError && !facts ? (
+          <View style={s.contextErrorCard}>
+            <Text style={s.contextErrorText}>
+              Could not load station summary. You can still ask questions or retry.
+            </Text>
+            <TouchableOpacity onPress={refetchFacts} style={s.retrySmallBtn}>
+              <Text style={s.retrySmallText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        ) : facts ? (
           <StationContextCard
             facts={facts as any}
             forecast={forecast}
@@ -173,16 +208,20 @@ export default function AssistantScreen() {
               setSelectedSlug(null);
               setMessages([]);
             }}
+            onOpenDetail={() => router.push(`/station/${selectedSlug}`)}
           />
-        )}
+        ) : null}
 
         <View style={s.chatContainer}>
-          {messages.length === 0 && (
-            <View style={s.emptyContainer}>
+          {messages.length === 0 ? (
+            <ScrollView
+              contentContainerStyle={s.emptyContainer}
+              showsVerticalScrollIndicator={false}
+            >
               <Text style={s.emptyTitle}>Ask about groundwater</Text>
               <Text style={s.emptyMessage}>
                 Get instant insights about {facts?.station ?? "this station"} —
-                level trends, forecast outlook, district comparison
+                water depth trends, 30-day forecast outlook, and district comparisons.
               </Text>
               <View style={s.suggestedChips}>
                 {SUGGESTED_QUESTIONS.map((q, i) => (
@@ -196,99 +235,114 @@ export default function AssistantScreen() {
                   </TouchableOpacity>
                 ))}
               </View>
-            </View>
-          )}
-
-          <FlatList
-            ref={flatListRef}
-            data={messages}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={s.messageList}
-            onContentSizeChange={() =>
-              flatListRef.current?.scrollToEnd({ animated: true })
-            }
-            renderItem={({ item }) => (
-              <View>
-                {item.role === "user" && (
-                  <View style={s.userBubble}>
-                    <Text style={s.userBubbleText}>{item.text}</Text>
-                  </View>
-                )}
-
-                {item.role === "assistant" && (
-                  <View style={s.assistantBubble}>
-                    <View style={s.assistantHeader}>
-                      <View style={s.assistantAvatar}>
-                        <Text style={s.assistantAvatarText}>A</Text>
-                      </View>
-                      <View>
-                        <Text style={s.assistantName}>AQUIS Engine</Text>
-                        <Text style={s.assistantTime}>
-                          • {formatRelativeTime(item.timestamp)}
-                        </Text>
-                      </View>
+            </ScrollView>
+          ) : (
+            <FlatList
+              ref={flatListRef}
+              data={messages}
+              keyExtractor={(item) => item.id}
+              contentContainerStyle={s.messageList}
+              onContentSizeChange={() =>
+                flatListRef.current?.scrollToEnd({ animated: true })
+              }
+              renderItem={({ item }) => (
+                <View>
+                  {item.role === "user" && (
+                    <View style={s.userBubble}>
+                      <Text style={s.userBubbleText}>{item.text}</Text>
                     </View>
+                  )}
 
-                    <Text style={s.assistantText}>{item.text}</Text>
+                  {item.role === "assistant" && (
+                    <View
+                      style={[
+                        s.assistantBubble,
+                        item.isError && s.assistantBubbleError,
+                      ]}
+                    >
+                      <View style={s.assistantHeader}>
+                        <View style={s.assistantAvatar}>
+                          <Text style={s.assistantAvatarText}>A</Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={s.assistantName}>AQUIS Engine</Text>
+                          <Text style={s.assistantTime}>
+                            • {formatRelativeTime(item.timestamp)}
+                          </Text>
+                        </View>
+                      </View>
 
-                    {item.showRecoveryCurve && facts && (
-                      <RecoveryCurveCard
-                        facts={facts as any}
-                        series={series}
-                        forecast={forecast}
-                      />
-                    )}
+                      <FormattedAssistantText text={item.text} />
 
-                    {item.showSpatialMatrix && facts && (
-                      <SpatialDispersionCard facts={facts as any} />
-                    )}
+                      {item.isError && item.retryQuestion && (
+                        <TouchableOpacity
+                          style={s.retryBtn}
+                          onPress={() => sendMessage(item.retryQuestion)}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={s.retryBtnText}>↻ Retry query</Text>
+                        </TouchableOpacity>
+                      )}
 
-                    {item.mentions && item.mentions.length > 0 && (
-                      <MentionChips
-                        mentions={item.mentions}
-                        facts={item.facts}
-                      />
-                    )}
-                  </View>
-                )}
-              </View>
-            )}
-          />
+                      {!item.isError && item.showRecoveryCurve && facts && (
+                        <RecoveryCurveCard
+                          facts={facts as any}
+                          series={series}
+                          forecast={forecast}
+                        />
+                      )}
+
+                      {!item.isError && item.showSpatialMatrix && facts && (
+                        <SpatialDispersionCard facts={facts as any} />
+                      )}
+
+                      {!item.isError &&
+                        item.mentions &&
+                        item.mentions.length > 0 && (
+                          <MentionChips
+                            mentions={item.mentions}
+                            facts={item.facts}
+                          />
+                        )}
+                    </View>
+                  )}
+                </View>
+              )}
+            />
+          )}
 
           {loading && (
             <View style={s.typingIndicator}>
               <ActivityIndicator size="small" color={colors.primary} />
-              <Text style={s.typingText}>Thinking...</Text>
+              <Text style={s.typingText}>Analyzing aquifer data...</Text>
             </View>
           )}
 
-          {messages.length > 0 &&
-            messages.length % 2 === 0 &&
-            !loading && (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={s.followUpScroll}
-                contentContainerStyle={s.followUpContent}
-              >
-                {SUGGESTED_QUESTIONS.slice(0, 3).map((q, i) => (
-                  <TouchableOpacity
-                    key={i}
-                    style={s.followUpChip}
-                    onPress={() => sendMessage(q)}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={s.followUpChipText}>{q}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            )}
+          {messages.length > 0 && !loading && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={s.followUpScroll}
+              contentContainerStyle={s.followUpContent}
+            >
+              {SUGGESTED_QUESTIONS.map((q, i) => (
+                <TouchableOpacity
+                  key={i}
+                  style={s.followUpChip}
+                  onPress={() => sendMessage(q)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={s.followUpChipText}>{q}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
         </View>
 
         <View style={s.inputBar}>
           <TextInput
             style={s.input}
-            placeholder="Ask about aquifer head, recharge drivers, or forecast..."
+            placeholder="Ask about aquifer depth, drivers, or forecast..."
             placeholderTextColor={colors.textMuted}
             value={input}
             onChangeText={setInput}
@@ -315,11 +369,58 @@ export default function AssistantScreen() {
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   chatContainer: { flex: 1 },
-  emptyContainer: {
+  contextLoading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.xs,
+    padding: spacing.md,
+    borderRadius: 16,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+  },
+  contextLoadingText: {
+    ...typography.caption,
+    color: colors.textMuted,
+  },
+  contextErrorCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.xs,
+    padding: spacing.md,
+    borderRadius: 16,
+    backgroundColor: colors.warningBg,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+  },
+  contextErrorText: {
+    ...typography.caption,
+    color: colors.warningText,
     flex: 1,
+  },
+  retrySmallBtn: {
+    backgroundColor: colors.primary,
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  retrySmallText: {
+    ...typography.labelSm,
+    color: colors.onPrimary,
+    fontWeight: "700",
+  },
+  emptyContainer: {
+    flexGrow: 1,
     justifyContent: "center",
     alignItems: "center",
-    paddingHorizontal: spacing.xxxl,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.xl,
     gap: spacing.md,
   },
   emptyTitle: {
@@ -331,58 +432,71 @@ const s = StyleSheet.create({
     ...typography.body,
     color: colors.textSecondary,
     textAlign: "center",
+    lineHeight: 20,
   },
   suggestedChips: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: spacing.sm,
     justifyContent: "center",
-    marginTop: spacing.md,
+    marginTop: spacing.sm,
   },
   chip: {
-    backgroundColor: colors.chipBg,
+    backgroundColor: colors.glassSurfaceStrong,
     borderRadius: radii.full,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.low,
   },
   chipText: {
     ...typography.caption,
-    color: colors.chipText,
-    fontWeight: "500",
+    color: colors.primaryDeep,
+    fontWeight: "600",
   },
   messageList: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: BOTTOM_NAV_CLEARANCE,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
     gap: spacing.md,
   },
   userBubble: {
     alignSelf: "flex-end",
-    maxWidth: "85%",
-    backgroundColor: colors.userBubbleBg,
-    borderRadius: radii.lg,
-    borderBottomRightRadius: spacing.xs,
-    padding: spacing.lg,
+    maxWidth: "84%",
+    backgroundColor: colors.primary,
+    borderRadius: 20,
+    borderBottomRightRadius: 6,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    ...elevation.low,
   },
   userBubbleText: {
     ...typography.body,
-    color: colors.textPrimary,
+    color: colors.onPrimary,
+    fontWeight: "500",
   },
   assistantBubble: {
     alignSelf: "flex-start",
-    maxWidth: "90%",
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    borderBottomLeftRadius: spacing.xs,
+    width: "94%",
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 20,
+    borderBottomLeftRadius: 6,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
     padding: spacing.lg,
     gap: spacing.sm,
+    ...elevation.medium,
+  },
+  assistantBubbleError: {
+    borderColor: colors.negativeBorder,
+    backgroundColor: colors.negativeBg,
   },
   assistantHeader: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
-    marginBottom: spacing.xs,
+    marginBottom: 2,
   },
   assistantAvatar: {
     width: 28,
@@ -401,76 +515,87 @@ const s = StyleSheet.create({
   assistantName: {
     ...typography.labelMd,
     color: colors.textPrimary,
-    fontWeight: "600",
+    fontWeight: "700",
   },
   assistantTime: {
     ...typography.caption,
     color: colors.textMuted,
     fontSize: 11,
   },
-  assistantText: {
-    ...typography.body,
-    color: colors.textPrimary,
-    lineHeight: 22,
+  retryBtn: {
+    alignSelf: "flex-start",
+    backgroundColor: colors.primary,
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 2,
+    marginTop: spacing.xs,
+  },
+  retryBtnText: {
+    ...typography.labelSm,
+    color: colors.onPrimary,
+    fontWeight: "700",
   },
   typingIndicator: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
+    paddingVertical: spacing.xs,
   },
   typingText: {
     ...typography.caption,
     color: colors.textMuted,
     fontStyle: "italic",
   },
-  followUpScroll: { maxHeight: 44, marginBottom: spacing.sm },
+  followUpScroll: { maxHeight: 44, marginBottom: spacing.xs },
   followUpContent: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     gap: spacing.sm,
+    alignItems: "center",
   },
   followUpChip: {
-    backgroundColor: colors.chipBg,
+    backgroundColor: colors.glassSurfaceStrong,
     borderRadius: radii.full,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.xs + 2,
     borderWidth: 1,
-    borderColor: colors.chipText + "30",
+    borderColor: colors.glassBorder,
   },
   followUpChipText: {
     ...typography.caption,
-    color: colors.chipText,
-    fontWeight: "500",
+    color: colors.primaryDeep,
+    fontWeight: "600",
   },
   inputBar: {
     flexDirection: "row",
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    paddingBottom: spacing.md + BOTTOM_NAV_CLEARANCE,
+    alignItems: "center",
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm + BOTTOM_NAV_CLEARANCE,
     gap: spacing.sm,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurfaceStrong,
     borderTopWidth: 1,
-    borderTopColor: colors.border,
+    borderTopColor: colors.glassBorder,
   },
   input: {
     flex: 1,
-    backgroundColor: colors.background,
-    borderRadius: radii.md,
+    backgroundColor: colors.surface,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorderSubtle,
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm + 2,
     ...typography.body,
     color: colors.textPrimary,
   },
   sendButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: colors.primary,
     justifyContent: "center",
     alignItems: "center",
+    ...elevation.low,
   },
   sendButtonDisabled: {
     backgroundColor: colors.primaryMuted,
