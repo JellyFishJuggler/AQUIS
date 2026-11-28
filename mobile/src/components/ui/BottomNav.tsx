@@ -90,10 +90,12 @@ const styles = StyleSheet.create({
   pill: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.surface,
+    backgroundColor: colors.glassSurfaceStrong,
     borderRadius: radii.full,
     paddingVertical: spacing.xs,
     paddingHorizontal: spacing.xs,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
     ...elevation.medium,
   },
   tabItem: {

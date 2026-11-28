@@ -50,7 +50,7 @@ export interface FleetAlertItem {
   slug: string;
   district: string;
   zone: string;
-  change_30d_m: number;
+  change_30d_m: number | null;
   band_half_m: number | null;
   reason: string;
 }
@@ -65,4 +65,44 @@ export interface FleetAlertsResponse {
     unknown: number;
   };
   alerts: FleetAlertItem[];
+}
+
+// GET /fleet/forecasts — fleet-wide latest anchor, freshness & 30d forecast
+export interface FleetForecastItem {
+  slug: string | null;
+  station: string;
+  district: string;
+  anchor: number | null;
+  anchor_time: string | null;
+  anchor_age_days: number | null;
+  anchor_valid: boolean;
+  q50_level: number | null;
+  q05_level: number | null;
+  q95_level: number | null;
+  change_30d_m: number | null;
+  band_half_m: number | null;
+  plausible: boolean;
+  category: string;
+}
+
+export interface FleetForecastsResponse {
+  generated_at: string;
+  count: number;
+  forecasts: FleetForecastItem[];
+}
+
+// GET /health — ML service & dataset freshness metadata
+export interface HealthResponse {
+  status: string;
+  service: string;
+  version: string;
+  stations: number;
+  dataset_last: string | null;
+  forecast_backend: string;
+  forecast_degraded: boolean;
+  ollama?: {
+    server: boolean;
+    model: string;
+    error: string | null;
+  };
 }

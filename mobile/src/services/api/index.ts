@@ -1,5 +1,6 @@
 export { ApiRequestError } from "./client";
 export { fetchStationList, fetchStationFacts, fetchStationSeries } from "./stations";
-export { fetchForecast } from "./forecast";
+export { fetchForecast, fetchFleetForecasts } from "./forecast";
 export { postAssistantChat } from "./assistant";
 export { fetchFleetAlerts } from "./alerts";
+export { fetchHealth } from "./health";

@@ -2,8 +2,6 @@ import React, { useState, useMemo, useCallback, useRef, useEffect } from "react"
 import {
   View,
   Text,
-  TextInput,
-  TouchableOpacity,
   StyleSheet,
   StatusBar,
   Dimensions,
@@ -13,24 +11,42 @@ import {
 } from "react-native";
 import { WebView } from "react-native-webview";
 import { useRouter } from "expo-router";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useStations, useFleetAlerts } from "@/hooks";
+import { useStations, useFleetForecasts, useApiHealth } from "@/hooks";
 import { fetchStationFacts, fetchForecast } from "@/services/api";
+import { getStoredUserName } from "@/utils/onboarding";
 import { colors, typography } from "@/constants/colors";
-import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
+import { spacing, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import StationDetailSheet from "@/features/map/components/StationDetailSheet";
+import { MapHeader } from "@/features/map/components/MapHeader";
+import {
+  MapSearchAndFilters,
+  type MapSeverityFilter,
+} from "@/features/map/components/MapSearchAndFilters";
+import { SeverityLegendModal } from "@/features/map/components/SeverityLegendModal";
 import { LEAFLET_HTML } from "@/features/map/constants/leafletHtml";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { StationDetailResponse } from "@/types/api";
+import {
+  classifyFleetStation,
+  type SeverityTier,
+} from "@/features/map/utils/severity";
+import type { FleetForecastItem, StationDetailResponse } from "@/types/api";
 import type { ForecastResponse } from "@/types/forecast";
 
 const { height: SCREEN_H } = Dimensions.get("window");
 
+const EMPTY_COUNTS: Record<SeverityTier, number> = {
+  very_good: 0,
+  good: 0,
+  moderate: 0,
+  low: 0,
+  very_low: 0,
+  inactive: 0,
+};
+
 export default function MapHomeScreen() {
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { data: stations, loading: stationsLoading, error: stationsError } = useStations();
-  const { data: fleetAlertsData, error: fleetError } = useFleetAlerts(2000);
+  const { data: fleetForecastsData, loading: fleetLoading } = useFleetForecasts(2000);
+  const { data: healthData } = useApiHealth();
 
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [stationDetail, setStationDetail] = useState<StationDetailResponse | null>(null);
@@ -38,17 +54,29 @@ export default function MapHomeScreen() {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [mapWebViewReady, setMapWebViewReady] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [userName, setUserName] = useState("R");
+  const [activeFilter, setActiveFilter] = useState<MapSeverityFilter>("all");
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [userName, setUserName] = useState<string | null>(null);
 
   const webviewRef = useRef<WebView>(null);
   const sheetY = useRef(new Animated.Value(SCREEN_H)).current;
   const sheetVisible = useRef(false);
 
   useEffect(() => {
-    AsyncStorage.getItem("aquis_user_name").then((n) => {
-      if (n && n.trim()) setUserName(n.trim().charAt(0).toUpperCase());
+    getStoredUserName().then((n) => {
+      if (n && n.trim()) setUserName(n.trim());
     });
   }, []);
+
+  const userInitials = useMemo(() => {
+    if (!userName) return null;
+    return userName
+      .split(/\s+/)
+      .map((w) => w[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2);
+  }, [userName]);
 
   const showSheet = useCallback(() => {
     sheetVisible.current = true;
@@ -74,33 +102,59 @@ export default function MapHomeScreen() {
     });
   }, [sheetY]);
 
-  const stationZoneMap = useMemo(() => {
-    const map = new Map<string, string>();
-    if (fleetAlertsData?.alerts) {
-      for (const a of fleetAlertsData.alerts) {
-        if (a.slug) map.set(a.slug, a.zone);
+  const fleetMap = useMemo(() => {
+    const map = new Map<string, FleetForecastItem>();
+    if (fleetForecastsData?.forecasts) {
+      for (const item of fleetForecastsData.forecasts) {
+        if (item.slug) map.set(item.slug, item);
       }
     }
     return map;
-  }, [fleetAlertsData]);
+  }, [fleetForecastsData]);
+
+  const enrichedStations = useMemo(() => {
+    return stations
+      .filter((s) => s.lat !== 0 && s.lon !== 0)
+      .map((s) => {
+        const fleetItem = s.slug ? fleetMap.get(s.slug) : undefined;
+        const severity = classifyFleetStation(fleetItem);
+        return { station: s, fleetItem, severity };
+      });
+  }, [stations, fleetMap]);
+
+  const severityCounts = useMemo(() => {
+    const counts: Record<SeverityTier, number> = { ...EMPTY_COUNTS };
+    for (const item of enrichedStations) {
+      counts[item.severity.tier] += 1;
+    }
+    return counts;
+  }, [enrichedStations]);
+
+  const liveCount = enrichedStations.length - severityCounts.inactive;
+  const inactiveCount = severityCounts.inactive;
 
   const filteredStations = useMemo(() => {
-    let list = stations;
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
+    let list = enrichedStations;
+    if (activeFilter !== "all") {
+      list = list.filter((item) => item.severity.tier === activeFilter);
+    }
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
       list = list.filter(
-        (s) =>
+        ({ station: s }) =>
           s.station.toLowerCase().includes(q) ||
           s.district.toLowerCase().includes(q) ||
           (s.slug ?? "").toLowerCase().includes(q)
       );
     }
     return list;
-  }, [stations, searchQuery]);
+  }, [enrichedStations, activeFilter, searchQuery]);
 
   const handleStationTap = useCallback(
     async (slug: string) => {
       setSelectedSlug(slug);
+      setStationDetail(null);
+      setStationForecast(null);
       setLoadingDetail(true);
       showSheet();
       try {
@@ -110,33 +164,26 @@ export default function MapHomeScreen() {
         ]);
         if (detail.status === "fulfilled") setStationDetail(detail.value);
         if (fc.status === "fulfilled") setStationForecast(fc.value);
-      } catch (e: any) {
+      } catch {
+        // Handled cleanly in StationDetailSheet
+      } finally {
+        setLoadingDetail(false);
       }
-      setLoadingDetail(false);
     },
     [showSheet]
   );
 
-  const stationsWithCoords = useMemo(
-    () => filteredStations.filter((s) => s.lat !== 0 && s.lon !== 0),
-    [filteredStations]
-  );
-
   const mapFallbackMessage = useMemo(() => {
-    if (stationsError) return `Station fetch failed (${stationsError.status}): ${stationsError.body?.error || "check console"}`;
-    if (fleetError) return `Fleet alerts failed (${fleetError.status}): ${fleetError.body?.error || "check console"}`;
+    if (stationsError) {
+      return `Station fetch failed (${stationsError.status}): ${stationsError.body?.error || "check connection"}`;
+    }
     if (stationsLoading) return "Loading stations from API...";
     if (stations.length === 0) return "No stations returned from API.";
     return "Initializing map...";
-  }, [stationsError, fleetError, stationsLoading, stations.length]);
-
-  const zoneMapObj = useMemo(() => {
-    const obj: Record<string, string> = {};
-    stationZoneMap.forEach((v, k) => { obj[k] = v; });
-    return obj;
-  }, [stationZoneMap]);
+  }, [stationsError, stationsLoading, stations.length]);
 
   const geojsonRef = useRef<any>(null);
+  const geojsonSentRef = useRef(false);
   if (!geojsonRef.current) {
     try {
       geojsonRef.current = require("../../assets/geo/up-districts.json");
@@ -147,24 +194,24 @@ export default function MapHomeScreen() {
 
   const injectMapData = useCallback(() => {
     if (!webviewRef.current) return;
-    if (stationsWithCoords.length === 0) {
-      return;
-    }
-    const stationPayload = stationsWithCoords.map((s) => ({
+    const stationPayload = filteredStations.map(({ station: s, severity }) => ({
       slug: s.slug,
       station: s.station,
       district: s.district,
       lat: s.lat,
       lon: s.lon,
+      color: severity.color,
+      isInactive: severity.isInactive,
     }));
-    const js = `window.setStations(${JSON.stringify(stationPayload)}, ${JSON.stringify(zoneMapObj)}); true;`;
+    const js = `window.setStations(${JSON.stringify(stationPayload)}); true;`;
     webviewRef.current.injectJavaScript(js);
 
-    if (geojsonRef.current) {
+    if (geojsonRef.current && !geojsonSentRef.current) {
+      geojsonSentRef.current = true;
       const geoJs = `window.setGeojson(${JSON.stringify(geojsonRef.current)}); true;`;
       webviewRef.current.injectJavaScript(geoJs);
     }
-  }, [stationsWithCoords, zoneMapObj]);
+  }, [filteredStations]);
 
   useEffect(() => {
     if (mapWebViewReady) {
@@ -172,30 +219,38 @@ export default function MapHomeScreen() {
     }
   }, [mapWebViewReady, injectMapData]);
 
-  const handleWebViewMessage = useCallback((event: any) => {
-    try {
-      const raw = event.nativeEvent.data;
-      const data = JSON.parse(raw);
-      if (data.type === "mapReady") {
-        setMapWebViewReady(true);
-      } else if (data.type === "markerClick" && data.slug) {
-        handleStationTap(data.slug);
+  const handleResetView = useCallback(() => {
+    webviewRef.current?.injectJavaScript("window.resetView(); true;");
+  }, []);
+
+  const handleWebViewMessage = useCallback(
+    (event: any) => {
+      try {
+        const raw = event.nativeEvent.data;
+        const data = JSON.parse(raw);
+        if (data.type === "mapReady") {
+          setMapWebViewReady(true);
+        } else if (data.type === "markerClick" && data.slug) {
+          handleStationTap(data.slug);
+        }
+      } catch {
+        // Ignore malformed bridge messages
       }
-    } catch (e) {
-    }
-  }, [handleStationTap]);
+    },
+    [handleStationTap]
+  );
 
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 5,
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 8,
       onPanResponderMove: (_, g) => {
         if (sheetVisible.current && g.dy > 0) {
           sheetY.setValue(g.dy);
         }
       },
       onPanResponderRelease: (_, g) => {
-        if (g.dy > 120) {
+        if (g.dy > 110) {
           hideSheet();
         } else {
           Animated.spring(sheetY, {
@@ -209,11 +264,16 @@ export default function MapHomeScreen() {
     })
   ).current;
 
+  const selectedStationMeta = useMemo(
+    () => (selectedSlug ? stations.find((s) => s.slug === selectedSlug) : undefined),
+    [selectedSlug, stations]
+  );
+  const selectedFleetItem = selectedSlug ? fleetMap.get(selectedSlug) : undefined;
+
   return (
     <View style={styles.screen}>
       <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent />
 
-      {/* Map background */}
       <View style={styles.mapContainer}>
         <WebView
           ref={webviewRef}
@@ -222,7 +282,6 @@ export default function MapHomeScreen() {
           originWhitelist={["*"]}
           javaScriptEnabled={true}
           domStorageEnabled={true}
-          onLoadEnd={() => {}}
           onError={(e) => console.error("[MapHome] WebView onError:", e.nativeEvent)}
           onHttpError={(e) => console.error("[MapHome] WebView onHttpError:", e.nativeEvent.statusCode)}
           onMessage={handleWebViewMessage}
@@ -236,45 +295,37 @@ export default function MapHomeScreen() {
         />
       </View>
 
-      {/* Header overlay */}
-      <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
-        <View style={styles.headerLeft}>
-          <View style={styles.logoAndBrand}>
-            <View style={styles.logoBox}>
-              <Text style={styles.logoIcon}>💧</Text>
-            </View>
-            <Text style={styles.brandText}>AQUIS</Text>
-          </View>
-          <View style={styles.basinInfo}>
-            <View style={styles.basinDot} />
-            <Text style={styles.basinText}>UTTAR PRADESH • GWL</Text>
-          </View>
-        </View>
-        <View style={styles.headerRight}>
-          <TouchableOpacity style={styles.avatarBtn}>
-            <Text style={styles.avatarIcon}>{userName}</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
+      <MapHeader
+        liveCount={liveCount}
+        inactiveCount={inactiveCount}
+        totalStations={enrichedStations.length}
+        datasetLast={healthData?.dataset_last ?? fleetForecastsData?.generated_at ?? null}
+        loading={stationsLoading || fleetLoading}
+        hasError={!!stationsError}
+        userInitials={userInitials}
+        legendOpen={legendOpen}
+        onToggleLegend={() => setLegendOpen((v) => !v)}
+        onPressProfile={() => setLegendOpen(true)}
+      />
 
-      {/* Search bar */}
-      <View style={styles.searchContainer}>
-        <View style={styles.searchBar}>
-          <Text style={styles.searchIcon}>🔍</Text>
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search station or district..."
-            placeholderTextColor={colors.textMuted}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
-          <TouchableOpacity style={styles.searchAction}>
-            <Text style={styles.searchTargetIcon}>◎</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
+      <MapSearchAndFilters
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        activeFilter={activeFilter}
+        onFilterChange={setActiveFilter}
+        counts={severityCounts}
+        totalCount={enrichedStations.length}
+        onResetView={handleResetView}
+      />
 
-      {/* Station Detail Bottom Sheet */}
+      <SeverityLegendModal
+        visible={legendOpen}
+        onClose={() => setLegendOpen(false)}
+        counts={severityCounts}
+        health={healthData}
+        userName={userName}
+      />
+
       {selectedSlug && (
         <Animated.View
           style={[
@@ -283,26 +334,27 @@ export default function MapHomeScreen() {
           ]}
           {...panResponder.panHandlers}
         >
-          {loadingDetail && !stationDetail ? (
+          {loadingDetail && !stationDetail && !selectedFleetItem ? (
             <View style={styles.sheetLoading}>
               <View style={styles.handle} />
               <ActivityIndicator size="large" color={colors.primary} />
-              <Text style={styles.sheetLoadingText}>Loading station data...</Text>
+              <Text style={styles.sheetLoadingText}>Loading station telemetry...</Text>
             </View>
-          ) : stationDetail ? (
+          ) : (
             <StationDetailSheet
+              slug={selectedSlug}
+              stationMeta={selectedStationMeta}
+              fleetItem={selectedFleetItem}
               station={stationDetail}
               forecast={stationForecast}
+              datasetLast={healthData?.dataset_last ?? fleetForecastsData?.generated_at ?? null}
+              onClose={hideSheet}
               onMoreInfo={() => {
+                const targetSlug = selectedSlug;
                 hideSheet();
-                if (selectedSlug) router.push(`/station/${selectedSlug}`);
+                if (targetSlug) router.push(`/station/${targetSlug}`);
               }}
             />
-          ) : (
-            <View style={styles.sheetLoading}>
-              <View style={styles.handle} />
-              <Text style={styles.sheetLoadingText}>Station data unavailable</Text>
-            </View>
           )}
         </Animated.View>
       )}
@@ -332,128 +384,16 @@ const styles = StyleSheet.create({
     ...typography.body,
     color: colors.textMuted,
   },
-  header: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingTop: 52,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.md,
-    backgroundColor: "rgba(255,255,255,0.92)",
-    ...elevation.low,
-  },
-  headerLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-  },
-  logoAndBrand: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-  },
-  brandText: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: colors.primary,
-    letterSpacing: 0.5,
-  },
-  logoBox: {
-    width: 32,
-    height: 32,
-    borderRadius: radii.md,
-    backgroundColor: colors.primary,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  logoIcon: {
-    fontSize: 16,
-  },
-  basinInfo: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-  },
-  basinDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.positive,
-  },
-  basinText: {
-    ...typography.labelSm,
-    color: colors.textPrimary,
-    fontWeight: "600",
-    letterSpacing: 0.04,
-  },
-  headerRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  avatarBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.primary,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  avatarIcon: {
-    fontSize: 14,
-    fontWeight: "bold",
-    color: colors.onPrimary,
-  },
-  searchContainer: {
-    position: "absolute",
-    top: 108,
-    left: spacing.lg,
-    right: spacing.lg,
-  },
-  searchBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    gap: spacing.sm,
-    ...elevation.medium,
-  },
-  searchIcon: {
-    fontSize: 16,
-  },
-  searchInput: {
-    flex: 1,
-    ...typography.body,
-    color: colors.textPrimary,
-    padding: 0,
-  },
-  searchAction: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.surfaceContainerLow,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  searchTargetIcon: {
-    fontSize: 16,
-    color: colors.primary,
-  },
   sheetContainer: {
     position: "absolute",
     bottom: 0,
     left: 0,
     right: 0,
     paddingBottom: BOTTOM_NAV_CLEARANCE,
+    zIndex: 30,
   },
   handle: {
-    width: 40,
+    width: 44,
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.borderStrong,
@@ -462,9 +402,12 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   sheetLoading: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radii.xl,
-    borderTopRightRadius: radii.xl,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    borderColor: colors.glassBorder,
     padding: spacing.xl,
     alignItems: "center",
     gap: spacing.md,
@@ -472,6 +415,7 @@ const styles = StyleSheet.create({
   },
   sheetLoadingText: {
     ...typography.body,
-    color: colors.textMuted,
+    color: colors.textSecondary,
+    fontWeight: "600",
   },
 });

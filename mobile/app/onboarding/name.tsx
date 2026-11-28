@@ -24,7 +24,7 @@ export default function OnboardingNameScreen() {
     const trimmed = name.trim();
     if (!trimmed) return;
     await saveOnboardingName(trimmed);
-    router.push("/onboarding/persona");
+    router.replace("/(tabs)");
   };
 
   return (
