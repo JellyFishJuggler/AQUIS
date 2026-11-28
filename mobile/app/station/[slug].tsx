@@ -509,7 +509,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 
-  headerSection: { gap: spacing.xxs },
+  headerSection: {
+    gap: spacing.xxs,
+    backgroundColor: colors.glassSurfaceSubtle,
+    borderRadius: 20,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.low,
+  },
   headerEyebrow: {
     flexDirection: "row",
     alignItems: "center",
@@ -533,15 +541,18 @@ const styles = StyleSheet.create({
 
   tabsRow: {
     flexDirection: "row",
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radii.lg,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 20,
     padding: spacing.xs,
     gap: spacing.xs,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.low,
   },
   tabBtn: {
     flex: 1,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.md,
+    paddingVertical: spacing.sm + 2,
+    borderRadius: 16,
     alignItems: "center",
   },
   tabBtnActive: { backgroundColor: colors.primary },
@@ -549,11 +560,12 @@ const styles = StyleSheet.create({
   tabBtnTextActive: { color: colors.onPrimary, fontWeight: "700" },
 
   projectedCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 20,
     padding: spacing.lg,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
+    ...elevation.medium,
   },
   projectedLabel: {
     ...typography.statLabel,
@@ -583,8 +595,10 @@ const styles = StyleSheet.create({
   anchorRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radii.md,
+    backgroundColor: colors.glassSurfaceSubtle,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.glassBorderSubtle,
     padding: spacing.md,
     gap: spacing.sm,
     marginBottom: spacing.md,
@@ -615,9 +629,12 @@ const styles = StyleSheet.create({
 
   driverBtn: {
     backgroundColor: colors.primary,
-    borderRadius: radii.lg,
+    borderRadius: 20,
     paddingVertical: spacing.lg,
     alignItems: "center",
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.medium,
   },
   driverBtnText: {
     ...typography.statLabel,
@@ -626,12 +643,13 @@ const styles = StyleSheet.create({
   },
 
   benchmarkCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 20,
     padding: spacing.lg,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
     gap: spacing.md,
+    ...elevation.medium,
   },
   benchmarkHeader: {
     flexDirection: "row",

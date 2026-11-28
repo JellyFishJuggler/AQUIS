@@ -99,7 +99,7 @@ export function StationForecastView({
           </View>
         </View>
 
-        <View style={{ paddingHorizontal: spacing.lg, marginBottom: spacing.sm }}>
+        <View style={styles.headerSection}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTag}>STATION FORECAST</Text>
             <Text style={styles.sectionId}>
@@ -374,26 +374,28 @@ const styles = StyleSheet.create({
   },
   tabsRow: {
     flexDirection: "row",
-    paddingHorizontal: spacing.lg,
+    marginHorizontal: spacing.lg,
     marginBottom: spacing.md,
-    gap: spacing.sm,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 20,
+    padding: spacing.xs,
+    gap: spacing.xs,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.low,
   },
   tabBtn: {
     flex: 1,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.sm + 2,
     paddingHorizontal: spacing.md,
-    borderRadius: radii.md,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderRadius: 16,
     alignItems: "center",
   },
   tabBtnActive: {
     backgroundColor: colors.primary,
-    borderColor: colors.primary,
   },
-  tabBtnText: { fontSize: 13, fontWeight: "500", color: colors.textSecondary },
-  tabBtnTextActive: { color: colors.onPrimary },
+  tabBtnText: { fontSize: 13, fontWeight: "500", color: colors.textMuted },
+  tabBtnTextActive: { color: colors.onPrimary, fontWeight: "700" },
   chipsRow: {
     flexDirection: "row",
     paddingHorizontal: spacing.lg,
@@ -446,6 +448,16 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   retryText: { fontSize: 14, fontWeight: "600", color: colors.onPrimary },
+  headerSection: {
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+    backgroundColor: colors.glassSurfaceSubtle,
+    borderRadius: 20,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.low,
+  },
   sectionHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -472,10 +484,13 @@ const styles = StyleSheet.create({
   stationDistrict: { fontSize: 14, color: colors.textSecondary, marginTop: 2 },
   heroCard: {
     marginHorizontal: spacing.lg,
-    backgroundColor: colors.surfaceContainerLow,
+    backgroundColor: colors.glassSurfaceStrong,
     borderRadius: 20,
     padding: spacing.lg,
     marginBottom: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.medium,
   },
   heroTop: {
     flexDirection: "row",
@@ -514,6 +529,12 @@ const styles = StyleSheet.create({
   anchorRow: {
     flexDirection: "row",
     alignItems: "center",
+    backgroundColor: colors.glassSurfaceSubtle,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.glassBorderSubtle,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
     marginBottom: spacing.sm,
     flexWrap: "wrap",
   },
@@ -532,12 +553,13 @@ const styles = StyleSheet.create({
   detailValue: { fontSize: 13, fontWeight: "600", color: colors.textPrimary },
   chartCard: {
     marginHorizontal: spacing.lg,
-    backgroundColor: colors.surface,
-    borderRadius: 16,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
     padding: spacing.lg,
     marginBottom: spacing.md,
+    ...elevation.medium,
   },
   chartHeader: {
     flexDirection: "row",
@@ -553,10 +575,13 @@ const styles = StyleSheet.create({
   legendText: { fontSize: 10, color: colors.textMuted },
   day30Card: {
     marginHorizontal: spacing.lg,
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: 12,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
     padding: spacing.lg,
     marginBottom: spacing.md,
+    ...elevation.low,
   },
   day30Top: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.xs },
   day30Dot: { width: 10, height: 10, borderRadius: 5 },
@@ -564,12 +589,13 @@ const styles = StyleSheet.create({
   day30Envelope: { fontSize: 12, color: colors.textSecondary },
   driversCard: {
     marginHorizontal: spacing.lg,
-    backgroundColor: colors.surface,
-    borderRadius: 16,
+    backgroundColor: colors.glassSurfaceStrong,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.glassBorder,
     padding: spacing.lg,
     marginBottom: spacing.md,
+    ...elevation.medium,
   },
   driversHeader: {
     flexDirection: "row",
@@ -601,11 +627,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.primary,
-    borderRadius: radii.lg,
+    borderRadius: 20,
     paddingVertical: spacing.lg,
     paddingHorizontal: spacing.xl,
     gap: spacing.sm,
     marginTop: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.glassBorder,
+    ...elevation.low,
   },
   moreBtnText: { fontSize: 14, fontWeight: "bold", color: colors.onPrimary },
   moreBtnArrow: { fontSize: 16, color: colors.onPrimary, fontWeight: "bold" },
