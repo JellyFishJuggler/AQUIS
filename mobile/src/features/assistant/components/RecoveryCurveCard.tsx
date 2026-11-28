@@ -14,6 +14,7 @@ import { colors, typography } from "@/constants/colors";
 import { spacing, radii } from "@/constants/spacing";
 import { formatIstShort } from "@/utils/timezone";
 import type { AssistantResponse } from "@/types/assistant";
+import type { ResolvedStationState } from "@/features/map/utils/telemetry";
 
 interface Pt {
   time: string;
@@ -25,10 +26,12 @@ export function RecoveryCurveCard({
   facts,
   series,
   forecast,
+  resolved,
 }: {
   facts: NonNullable<AssistantResponse["facts"]>;
   series: any;
   forecast: any;
+  resolved?: ResolvedStationState;
 }) {
   const [chartW, setChartW] = useState(() =>
     Math.max(220, Dimensions.get("window").width - 108)
@@ -91,16 +94,19 @@ export function RecoveryCurveCard({
 
   if (allPts.length < 2) return null;
 
-  const hasCurrent = facts.last != null && Number.isFinite(facts.last);
-  const currentDepth = hasCurrent ? -Math.abs(facts.last) : null;
+  const rawCurrent = resolved?.effectiveRawGwl ?? facts.last;
+  const hasCurrent = rawCurrent != null && Number.isFinite(rawCurrent);
+  const currentDepth = hasCurrent ? -Math.abs(rawCurrent) : null;
   const day30 =
-    facts.forecast?.day30_pred ?? forecast?.trajectory_30d?.level ?? null;
+    resolved?.day30Depth ??
+    forecast?.trajectory_30d?.level ??
+    (Number.isFinite(facts.forecast?.day30_pred) ? facts.forecast?.day30_pred : null);
   const day30Signed =
     day30 != null && Number.isFinite(day30) ? -Math.abs(day30) : null;
   const delta =
     day30Signed != null && currentDepth != null
       ? day30Signed - currentDepth
-      : (facts.forecast?.change_30d_pred ?? null);
+      : (resolved?.change30d ?? facts.forecast?.change_30d_pred ?? null);
 
   const padL = 44;
   const padR = 12;
@@ -113,9 +119,10 @@ export function RecoveryCurveCard({
   const vals = allPts.map((p) => p.value);
   const vMin = Math.min(...vals);
   const vMax = Math.max(...vals);
-  const span = vMax - vMin || 1;
-  const yMin = Math.max(0, vMin - span * 0.12);
-  const yMax = vMax + span * 0.12;
+  const span = vMax - vMin;
+  const pad = Math.max(0.05, span * 0.15);
+  const yMin = vMin - pad;
+  const yMax = vMax + pad;
   const ySpan = yMax - yMin || 1;
 
   const toX = (idx: number) =>

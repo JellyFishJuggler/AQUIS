@@ -20,12 +20,15 @@ import { postAssistantChat } from "@/services/api";
 import { consumePendingSlug } from "@/utils/pendingSlug";
 import {
   useApiHealth,
+  useFleetForecasts,
   useStations,
   useStationFactsBySlug,
   useForecast,
   useStationSeries,
 } from "@/hooks";
 import { resolveStationSheetState } from "@/features/map/utils/telemetry";
+import { useReconciledFleet } from "@/features/map/hooks/useReconciledFleet";
+import type { FleetForecastItem } from "@/types/api";
 import {
   SUGGESTED_QUESTIONS,
   extractStationCode,
@@ -53,6 +56,24 @@ export default function AssistantScreen() {
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
 
   const { data: allStations } = useStations();
+  const { data: healthData } = useApiHealth();
+  const { data: fleetData } = useFleetForecasts(2000);
+
+  const datasetLast = healthData?.dataset_last ?? fleetData?.generated_at ?? null;
+  const { reconciledMap } = useReconciledFleet({
+    stations: allStations,
+    fleetForecasts: fleetData?.forecasts ?? [],
+    datasetLast,
+    pauseScan: false,
+  });
+
+  const fleetMap = useMemo(() => {
+    const m = new Map<string, FleetForecastItem>();
+    for (const item of fleetData?.forecasts ?? []) {
+      if (item.slug) m.set(item.slug, item);
+    }
+    return m;
+  }, [fleetData]);
 
   useFocusEffect(
     useCallback(() => {
@@ -86,7 +107,6 @@ export default function AssistantScreen() {
     return list.sort((a, b) => a.station.localeCompare(b.station));
   }, [allStations, searchQuery, selectedDistrict]);
 
-  const { data: healthData } = useApiHealth();
   const {
     data: facts,
     loading: factsLoading,
@@ -104,9 +124,9 @@ export default function AssistantScreen() {
         stationDetail: facts,
         forecast,
         recentSeries: seriesLoading ? null : series?.points ?? [],
-        datasetLast: healthData?.dataset_last ?? null,
+        datasetLast,
       }),
-    [facts, forecast, series, seriesLoading, healthData]
+    [facts, forecast, series, seriesLoading, datasetLast]
   );
 
   const stationCode = useMemo(
@@ -179,6 +199,8 @@ export default function AssistantScreen() {
           setSelectedSlug(slug);
           setMessages([]);
         }}
+        fleetMap={fleetMap}
+        reconciledMap={reconciledMap}
         onBack={() => router.back()}
       />
     );
@@ -211,18 +233,31 @@ export default function AssistantScreen() {
             </TouchableOpacity>
           </View>
         ) : (
-          <StationContextCard
-            facts={facts as any}
-            forecast={forecast}
-            resolved={resolved}
-            loading={factsLoading || fcLoading || seriesLoading}
-            stationCode={stationCode}
-            onClear={() => {
-              setSelectedSlug(null);
-              setMessages([]);
-            }}
-            onOpenDetail={() => router.push(`/station/${selectedSlug}`)}
-          />
+          <>
+            <StationContextCard
+              facts={facts as any}
+              forecast={forecast}
+              resolved={resolved}
+              loading={factsLoading || fcLoading || seriesLoading}
+              stationCode={stationCode}
+              onClear={() => {
+                setSelectedSlug(null);
+                setMessages([]);
+              }}
+              onOpenDetail={() => router.push(`/station/${selectedSlug}`)}
+            />
+            {!factsLoading &&
+              !fcLoading &&
+              (!resolved.hasWaterData || !resolved.forecastAvailable) && (
+                <View style={s.contextErrorCard}>
+                  <Text style={s.contextErrorText}>
+                    {!resolved.hasWaterData
+                      ? "Recent telemetry updates from the government monitoring server are not available for this station yet."
+                      : "30-day forecast data is not available from the government monitoring server for this station yet. You can still ask about available station history."}
+                  </Text>
+                </View>
+              )}
+          </>
         )}
 
         <View style={s.chatContainer}>
@@ -297,11 +332,12 @@ export default function AssistantScreen() {
                         </TouchableOpacity>
                       )}
 
-                      {!item.isError && item.showRecoveryCurve && facts && (
+                      {!item.isError && item.showRecoveryCurve && facts && resolved.forecastAvailable && (
                         <RecoveryCurveCard
                           facts={facts as any}
                           series={series}
                           forecast={forecast}
+                          resolved={resolved}
                         />
                       )}
 

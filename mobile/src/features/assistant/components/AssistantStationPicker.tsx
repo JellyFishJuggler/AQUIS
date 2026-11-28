@@ -12,6 +12,9 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { colors, typography } from "@/constants/colors";
 import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
+import { classifyDepthMbgl } from "@/features/map/utils/severity";
+import type { ReconciledMapEntry } from "@/features/map/hooks/useReconciledFleet";
+import type { FleetForecastItem } from "@/types/api";
 import type { StationListItem } from "@/types/station";
 import { AssistantHeader } from "./AssistantHeader";
 
@@ -23,6 +26,8 @@ interface AssistantStationPickerProps {
   selectedDistrict: string | null;
   onDistrictPress: (d: string) => void;
   onSelectStation: (slug: string) => void;
+  fleetMap?: Map<string, FleetForecastItem>;
+  reconciledMap?: Record<string, ReconciledMapEntry>;
   onBack?: () => void;
 }
 
@@ -34,6 +39,8 @@ export function AssistantStationPicker({
   selectedDistrict,
   onDistrictPress,
   onSelectStation,
+  fleetMap,
+  reconciledMap,
   onBack,
 }: AssistantStationPickerProps) {
   return (
@@ -116,25 +123,51 @@ export function AssistantStationPicker({
             )}
           </View>
         }
-        renderItem={({ item }: { item: StationListItem }) => (
-          <TouchableOpacity
-            style={styles.stationCard}
-            activeOpacity={0.7}
-            onPress={() => item.slug && onSelectStation(item.slug)}
-          >
-            <View style={styles.stationInfo}>
-              <Text style={styles.stationName}>
-                {item.station}
-              </Text>
-              <Text style={styles.stationDistrict} numberOfLines={1} ellipsizeMode="tail">
-                {item.district}
-              </Text>
-            </View>
-            <View style={styles.exploreBtn}>
-              <Text style={styles.exploreBtnText}>Ask AI →</Text>
-            </View>
-          </TouchableOpacity>
-        )}
+        renderItem={({ item }: { item: StationListItem }) => {
+          const reconciled = item.slug ? reconciledMap?.[item.slug] : undefined;
+          const fleet = item.slug ? fleetMap?.get(item.slug) : undefined;
+          const severity =
+            reconciled?.severity ?? classifyDepthMbgl(fleet?.anchor ?? null);
+
+          return (
+            <TouchableOpacity
+              style={styles.stationCard}
+              activeOpacity={0.7}
+              onPress={() => item.slug && onSelectStation(item.slug)}
+            >
+              <View style={styles.cardTopRow}>
+                <View style={styles.stationInfo}>
+                  <Text style={styles.stationName}>{item.station}</Text>
+                  <Text style={styles.stationDistrict}>
+                    {item.district}
+                    {item.slug ? ` • ${item.slug.split("-").pop()?.toUpperCase()}` : ""}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.severityBadge,
+                    {
+                      backgroundColor: severity.bgColor,
+                      borderColor: severity.borderColor,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[styles.severityDot, { backgroundColor: severity.color }]}
+                  />
+                  <Text style={[styles.severityText, { color: severity.textColor }]}>
+                    {severity.shortLabel}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.cardBottomRow}>
+                <View style={styles.exploreBtn}>
+                  <Text style={styles.exploreBtnText}>Ask AI →</Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+          );
+        }}
         contentContainerStyle={styles.listContent}
       />
     </View>
@@ -200,18 +233,37 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.lg,
     marginBottom: spacing.sm,
     backgroundColor: colors.surface,
-    borderRadius: 20,
-    padding: spacing.lg,
+    borderRadius: 18,
+    padding: spacing.md + 2,
     borderWidth: 1,
     borderColor: colors.border,
-    flexDirection: "row",
-    alignItems: "center",
     gap: spacing.sm,
     ...elevation.low,
+  },
+  cardTopRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
   },
   stationInfo: { flex: 1, gap: 2 },
   stationName: { ...typography.titleMd, color: colors.textPrimary },
   stationDistrict: { ...typography.caption, color: colors.textSecondary },
+  severityBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 3,
+    borderWidth: 1,
+  },
+  severityDot: { width: 7, height: 7, borderRadius: 3.5 },
+  severityText: { fontSize: 10, fontWeight: "700" },
+  cardBottomRow: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+  },
   exploreBtn: {
     backgroundColor: colors.primaryLight,
     borderRadius: radii.full,
