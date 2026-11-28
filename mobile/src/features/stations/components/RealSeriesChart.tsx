@@ -348,11 +348,11 @@ export function RealSeriesChart({ slug }: { slug: string | null }) {
 
 const styles = StyleSheet.create({
   chartCard: {
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: spacing.lg,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.medium,
   },
   chartHeader: {

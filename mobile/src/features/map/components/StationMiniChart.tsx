@@ -310,10 +310,10 @@ const styles = StyleSheet.create({
     color: colors.negativeText,
   },
   chartCard: {
-    backgroundColor: "rgba(255, 255, 255, 0.65)",
+    backgroundColor: colors.surface,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.85)",
+    borderColor: colors.border,
     paddingHorizontal: spacing.sm + 2,
     paddingVertical: spacing.sm,
   },

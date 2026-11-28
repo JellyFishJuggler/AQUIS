@@ -155,7 +155,7 @@ export function MapSearchAndFilters({
                   />
                 </View>
                 <View style={styles.suggestionTextWrap}>
-                  <Text style={styles.suggestionTitle} numberOfLines={1}>
+                  <Text style={styles.suggestionTitle}>
                     {item.station.station}
                   </Text>
                   <Text style={styles.suggestionSub} numberOfLines={1}>
@@ -276,14 +276,14 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.md,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 16,
     paddingLeft: spacing.md,
     paddingRight: spacing.xs + 2,
     paddingVertical: spacing.xs + 2,
     gap: spacing.sm,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.medium,
   },
   searchInput: {
@@ -305,10 +305,10 @@ const styles = StyleSheet.create({
   },
   dropdownCard: {
     marginHorizontal: spacing.md,
-    backgroundColor: "rgba(255, 255, 255, 0.95)",
+    backgroundColor: colors.surface,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     maxHeight: 260,
     overflow: "hidden",
     ...elevation.high,
@@ -329,7 +329,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 9,
-    backgroundColor: colors.glassTintBlue,
+    backgroundColor: colors.primaryLight,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -385,7 +385,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: colors.glassTintBlue,
+    backgroundColor: colors.primaryLight,
     borderWidth: 1,
     borderColor: "rgba(2, 132, 199, 0.25)",
     borderRadius: radii.full,
@@ -408,12 +408,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: radii.full,
     paddingHorizontal: spacing.md,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
   },
   chipAllActive: {

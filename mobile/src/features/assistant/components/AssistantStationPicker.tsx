@@ -130,7 +130,7 @@ export function AssistantStationPicker({
             onPress={() => item.slug && onSelectStation(item.slug)}
           >
             <View style={styles.stationInfo}>
-              <Text style={styles.stationName} numberOfLines={1} ellipsizeMode="tail">
+              <Text style={styles.stationName}>
                 {item.station}
               </Text>
               <Text style={styles.stationDistrict} numberOfLines={1} ellipsizeMode="tail">
@@ -155,11 +155,11 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.lg,
     marginTop: spacing.xs,
     marginBottom: spacing.md,
-    backgroundColor: colors.glassSurfaceSubtle,
+    backgroundColor: colors.surfaceContainerLow,
     borderRadius: 20,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
     gap: spacing.xxs,
   },
@@ -176,12 +176,12 @@ const styles = StyleSheet.create({
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 18,
     paddingHorizontal: spacing.md,
     gap: spacing.sm,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
   },
   searchInput: {
@@ -195,9 +195,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs + 2,
     borderRadius: radii.full,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
   },
   districtChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
@@ -206,11 +206,11 @@ const styles = StyleSheet.create({
   stationCard: {
     marginHorizontal: spacing.lg,
     marginBottom: spacing.sm,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: spacing.lg,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
@@ -220,12 +220,12 @@ const styles = StyleSheet.create({
   stationName: { ...typography.titleMd, color: colors.textPrimary },
   stationDistrict: { ...typography.caption, color: colors.textSecondary },
   exploreBtn: {
-    backgroundColor: colors.glassTintBlue,
+    backgroundColor: colors.primaryLight,
     borderRadius: radii.full,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs + 2,
     borderWidth: 1,
-    borderColor: colors.glassBorderSubtle,
+    borderColor: colors.border,
   },
   exploreBtnText: { ...typography.labelSm, color: colors.primaryDeep, fontWeight: "700" },
   emptyBox: {

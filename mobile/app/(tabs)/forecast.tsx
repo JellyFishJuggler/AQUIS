@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { useLocalSearchParams } from "expo-router";
 import {
   useStations,
-  useFleetAlerts,
+  useFleetForecasts,
   useStationFactsBySlug,
   useForecast,
 } from "@/hooks";
@@ -13,15 +13,16 @@ import {
   haversineKm,
   matchBuiltInAreas,
 } from "@/utils/stationSearch";
+import type { FleetForecastItem } from "@/types/api";
 
 export default function ForecastTabScreen() {
   const { slug } = useLocalSearchParams<{ slug?: string }>();
   const { data: stations } = useStations();
-  const { data: fleetAlerts } = useFleetAlerts();
+  const { data: fleetData } = useFleetForecasts(2000);
 
   const [selectedSlug, setSelectedSlug] = useState<string | null>(slug ?? null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeFilter, setActiveFilter] = useState<"all" | "safe" | "caution">("all");
+  const [selectedDistrict, setSelectedDistrict] = useState<string | null>(null);
 
   useEffect(() => {
     if (slug && slug !== selectedSlug) {
@@ -32,29 +33,24 @@ export default function ForecastTabScreen() {
   const { data: facts, loading: factsLoading } = useStationFactsBySlug(selectedSlug);
   const { data: forecast, loading: fcLoading, error: forecastError } = useForecast(selectedSlug);
 
-  const stationZoneMap = useMemo(() => {
-    const m = new Map<string, string>();
-    if (fleetAlerts?.alerts) {
-      for (const a of fleetAlerts.alerts) {
-        if (a.slug) m.set(a.slug, a.zone);
-      }
+  const fleetMap = useMemo(() => {
+    const m = new Map<string, FleetForecastItem>();
+    for (const item of fleetData?.forecasts ?? []) {
+      if (item.slug) m.set(item.slug, item);
     }
     return m;
-  }, [fleetAlerts]);
+  }, [fleetData]);
 
-  const stationCounts = useMemo(() => {
-    let safe = 0;
-    let caution = 0;
-    for (const s of stations) {
-      const z = s.slug ? stationZoneMap.get(s.slug) : null;
-      if (z === "alert" || z === "danger" || z === "unknown") caution++;
-      else safe++;
-    }
-    return { safe, caution };
-  }, [stations, stationZoneMap]);
+  const districts = useMemo(() => {
+    const set = new Set(stations.map((s) => s.district).filter(Boolean));
+    return Array.from(set).sort();
+  }, [stations]);
 
   const filteredStations = useMemo(() => {
-    const withSlug = stations.filter((s) => s.slug);
+    let withSlug = stations.filter((s) => s.slug);
+    if (selectedDistrict) {
+      withSlug = withSlug.filter((s) => s.district === selectedDistrict);
+    }
     const direct = filterAndRankStations(withSlug, searchQuery);
     if (direct.length > 0 || !searchQuery.trim()) return direct;
     const areas = matchBuiltInAreas(searchQuery);
@@ -68,22 +64,10 @@ export default function ForecastTabScreen() {
         .map((x) => x.s);
     }
     return [];
-  }, [stations, searchQuery]);
-
-  const displayStations = useMemo(() => {
-    if (activeFilter === "all") return filteredStations;
-    return filteredStations.filter((s) => {
-      const z = s.slug ? stationZoneMap.get(s.slug) : null;
-      if (activeFilter === "caution") {
-        return z === "alert" || z === "danger" || z === "unknown";
-      }
-      return z !== "alert" && z !== "danger" && z !== "unknown";
-    });
-  }, [filteredStations, activeFilter, stationZoneMap]);
+  }, [stations, searchQuery, selectedDistrict]);
 
   if (selectedSlug) {
     const station = stations.find((s) => s.slug === selectedSlug);
-    const zone = stationZoneMap.get(selectedSlug) ?? "unknown";
     return (
       <StationForecastView
         selectedSlug={selectedSlug}
@@ -93,8 +77,6 @@ export default function ForecastTabScreen() {
         forecast={forecast}
         fcLoading={fcLoading}
         forecastError={forecastError}
-        stationCounts={stationCounts}
-        zone={zone}
         onBack={() => setSelectedSlug(null)}
       />
     );
@@ -102,12 +84,15 @@ export default function ForecastTabScreen() {
 
   return (
     <ForecastStationPicker
-      stations={displayStations}
+      stations={filteredStations}
+      districts={districts}
+      selectedDistrict={selectedDistrict}
+      onDistrictPress={(d) =>
+        setSelectedDistrict(selectedDistrict === d ? null : d)
+      }
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
-      activeFilter={activeFilter}
-      onFilterChange={setActiveFilter}
-      stationCounts={stationCounts}
+      fleetMap={fleetMap}
       onSelectStation={setSelectedSlug}
     />
   );

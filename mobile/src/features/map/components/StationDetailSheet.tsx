@@ -236,7 +236,7 @@ export default function StationDetailSheet({
 
         <View style={styles.titleMetaRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.stationNameTitle} numberOfLines={1} ellipsizeMode="tail">
+            <Text style={styles.stationNameTitle}>
               {stationName}
             </Text>
             <Text style={styles.stationIdLine} numberOfLines={1} ellipsizeMode="tail">
@@ -384,7 +384,7 @@ export default function StationDetailSheet({
 
 const styles = StyleSheet.create({
   sheet: {
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: spacing.xl,
@@ -393,11 +393,11 @@ const styles = StyleSheet.create({
     maxHeight: SCREEN_H * 0.75,
     borderWidth: 1,
     borderBottomWidth: 0,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.high,
   },
   sheetLoading: {
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: spacing.xl,
@@ -405,7 +405,7 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xl,
     borderWidth: 1,
     borderBottomWidth: 0,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.high,
   },
   sheetInactive: {
@@ -606,14 +606,14 @@ const styles = StyleSheet.create({
   },
   kpiCard: {
     flex: 1,
-    backgroundColor: "rgba(255, 255, 255, 0.78)",
+    backgroundColor: colors.surface,
     borderRadius: 18,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.92)",
+    borderColor: colors.border,
   },
   kpiCardForecast: {
-    backgroundColor: colors.glassTintBlue,
+    backgroundColor: colors.primaryLight,
     borderColor: "rgba(25, 118, 210, 0.18)",
   },
   kpiCardHeader: {
@@ -677,7 +677,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: colors.glassTintBlue,
+    backgroundColor: colors.primaryLight,
     borderWidth: 1,
     borderColor: "rgba(25, 118, 210, 0.16)",
     borderRadius: 14,
@@ -719,7 +719,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: spacing.sm,
-    backgroundColor: "rgba(255, 255, 255, 0.65)",
+    backgroundColor: colors.surface,
     borderRadius: 16,
     paddingVertical: spacing.lg,
     marginBottom: spacing.md,
