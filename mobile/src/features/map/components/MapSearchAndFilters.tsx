@@ -59,14 +59,10 @@ export function MapSearchAndFilters({
   onSubmitSearch,
   dropdownVisible,
   geocodingLoading = false,
-  districtSuggestions,
-  areaSuggestions,
   stationSuggestions,
   activeAreaLabel,
   activeAreaCount,
   onClearAreaFocus,
-  onSelectDistrict,
-  onSelectArea,
   onSelectStation,
   activeFilter,
   onFilterChange,
@@ -74,10 +70,7 @@ export function MapSearchAndFilters({
   totalCount,
   onResetView,
 }: MapSearchAndFiltersProps) {
-  const hasSuggestions =
-    districtSuggestions.length > 0 ||
-    areaSuggestions.length > 0 ||
-    stationSuggestions.length > 0;
+  const hasSuggestions = stationSuggestions.length > 0;
 
   return (
     <View style={styles.container}>
@@ -132,56 +125,11 @@ export function MapSearchAndFilters({
             style={styles.dropdownScroll}
             showsVerticalScrollIndicator={false}
           >
-            {districtSuggestions.map((d) => (
-              <TouchableOpacity
-                key={`dist-${d.district}`}
-                style={styles.suggestionRow}
-                activeOpacity={0.75}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  onSelectDistrict(d);
-                }}
-              >
-                <View style={styles.iconPillBlue}>
-                  <Ionicons name="map-outline" size={14} color={colors.primary} />
-                </View>
-                <View style={styles.suggestionTextWrap}>
-                  <Text style={styles.suggestionTitle} numberOfLines={1}>
-                    {d.district}
-                    {d.matchedAlias ? ` (${d.matchedAlias})` : ""}
-                  </Text>
-                  <Text style={styles.suggestionSub} numberOfLines={1}>
-                    District · {d.count} monitoring stations
-                  </Text>
-                </View>
-                <Ionicons name="arrow-forward" size={14} color={colors.textMuted} />
-              </TouchableOpacity>
-            ))}
-
-            {areaSuggestions.map((area) => (
-              <TouchableOpacity
-                key={area.id}
-                style={styles.suggestionRow}
-                activeOpacity={0.75}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  onSelectArea(area);
-                }}
-              >
-                <View style={styles.iconPillAmber}>
-                  <Ionicons name="location-outline" size={14} color={colors.warningDeep} />
-                </View>
-                <View style={styles.suggestionTextWrap}>
-                  <Text style={styles.suggestionTitle} numberOfLines={1}>
-                    {area.label}
-                  </Text>
-                  <Text style={styles.suggestionSub} numberOfLines={1}>
-                    {area.sublabel} · Jump & find nearby stations
-                  </Text>
-                </View>
-                <Ionicons name="navigate-outline" size={14} color={colors.primary} />
-              </TouchableOpacity>
-            ))}
+            {stationSuggestions.length > 0 && (
+              <View style={styles.suggestionGroupHeader}>
+                <Text style={styles.suggestionGroupLabel}>STATIONS</Text>
+              </View>
+            )}
 
             {stationSuggestions.map((item) => (
               <TouchableOpacity
@@ -488,5 +436,17 @@ const styles = StyleSheet.create({
   },
   chipTextActive: {
     color: colors.onPrimary,
+  },
+  suggestionGroupHeader: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xxs,
+  },
+  suggestionGroupLabel: {
+    fontSize: 9.5,
+    fontWeight: "800",
+    letterSpacing: 0.08,
+    color: colors.textMuted,
+    textTransform: "uppercase",
   },
 });

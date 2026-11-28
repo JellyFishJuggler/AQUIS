@@ -8,6 +8,7 @@ import {
   Animated,
   PanResponder,
   ActivityIndicator,
+  Keyboard,
 } from "react-native";
 import { WebView } from "react-native-webview";
 import { useRouter } from "expo-router";
@@ -151,6 +152,16 @@ export default function MapHomeScreen() {
 
   const datasetLast = healthData?.dataset_last ?? fleetForecastsData?.generated_at ?? null;
 
+  // Close the station detail overlay when the keyboard opens (e.g. user taps search)
+  useEffect(() => {
+    const sub = Keyboard.addListener("keyboardDidShow", () => {
+      if (sheetVisible.current) {
+        hideSheet();
+      }
+    });
+    return () => sub.remove();
+  }, [hideSheet]);
+
   const {
     reconciledMap,
     progress: reconcileProgress,
@@ -235,11 +246,33 @@ export default function MapHomeScreen() {
 
   const stationSuggestions = useMemo<StationSearchSuggestion[]>(() => {
     if (!searchQuery.trim()) return [];
+    // Get direct station matches
     const ranked = filterAndRankStations(
       enrichedStations.map((e) => e.station),
       searchQuery
-    ).slice(0, 6);
-    return ranked.map((st) => {
+    ).slice(0, 20);
+
+    // Also include stations from matched districts that aren't already in ranked
+    const distMatches = matchDistricts(stations, searchQuery);
+    const rankedSlugs = new Set(ranked.map((s) => s.slug).filter(Boolean));
+    const extraFromDistrict: typeof ranked = [];
+    if (distMatches.length > 0) {
+      for (const dm of distMatches) {
+        for (const e of enrichedStations) {
+          if (
+            e.station.district === dm.district &&
+            e.station.slug &&
+            !rankedSlugs.has(e.station.slug)
+          ) {
+            extraFromDistrict.push(e.station);
+            rankedSlugs.add(e.station.slug);
+          }
+        }
+      }
+    }
+
+    const combined = [...ranked, ...extraFromDistrict].slice(0, 25);
+    return combined.map((st) => {
       const enr = st.slug ? enrichedBySlug.get(st.slug) : undefined;
       return {
         station: st,
@@ -247,7 +280,7 @@ export default function MapHomeScreen() {
         depthMbgl: enr?.depthMbgl ?? null,
       };
     });
-  }, [enrichedStations, enrichedBySlug, searchQuery, datasetLast]);
+  }, [enrichedStations, enrichedBySlug, searchQuery, datasetLast, stations]);
 
   // Online Nominatim area geocoding fallback for any town, colony, or tehsil
   useEffect(() => {
