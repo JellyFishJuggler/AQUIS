@@ -158,9 +158,6 @@ export default function StationDetailScreen() {
   const absMax = Math.abs(districtCtx?.max_level ?? 1);
   const shallowest = Math.min(absMin, absMax);
   const deepest = Math.max(absMin, absMax);
-  const depthSpan = deepest - shallowest || 1;
-  const stationPct = Math.min(96, Math.max(4, ((level - shallowest) / depthSpan) * 100));
-  const medianPct = Math.min(96, Math.max(4, ((districtMedian - shallowest) / depthSpan) * 100));
 
   return (
     <View style={styles.screen}>
@@ -385,34 +382,6 @@ export default function StationDetailScreen() {
                 <Text style={styles.depthLabel}>
                   Deepest: {deepest.toFixed(1)}m
                 </Text>
-              </View>
-
-              <View style={styles.gaugeContainer}>
-                <View style={styles.gaugeTrack}>
-                  <View
-                    style={[
-                      styles.gaugeMedianMarker,
-                      { left: `${medianPct}%` },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.gaugeFill,
-                      {
-                        left: `${Math.min(stationPct, medianPct)}%`,
-                        width: `${Math.abs(stationPct - medianPct)}%`,
-                      },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.gaugeStationDot,
-                      {
-                        left: `${stationPct}%`,
-                      },
-                    ]}
-                  />
-                </View>
               </View>
 
               <View style={styles.clusterRow}>
