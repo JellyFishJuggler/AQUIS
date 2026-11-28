@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import {
   View,
   Text,
@@ -6,19 +6,21 @@ import {
   TouchableOpacity,
   Dimensions,
   ScrollView,
+  ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, typography } from "@/constants/colors";
 import { spacing, radii, elevation } from "@/constants/spacing";
-import { useStationSeries } from "@/hooks";
 import type { FleetForecastItem, StationDetailResponse } from "@/types/api";
 import type { ForecastResponse } from "@/types/forecast";
 import type { StationListItem } from "@/types/station";
 import { formatIstDate, formatRelativeTime } from "@/utils/timezone";
 import {
-  classifyDepthMbgl,
-  isDetailStationInactive,
-} from "../utils/severity";
+  parseApiTimestampMs,
+  resolveStationSheetState,
+  type SeriesPointRaw,
+} from "../utils/telemetry";
+import { StationMiniChart } from "./StationMiniChart";
 
 const { height: SCREEN_H } = Dimensions.get("window");
 
@@ -28,130 +30,18 @@ interface Props {
   fleetItem?: FleetForecastItem;
   station: StationDetailResponse | null;
   forecast: ForecastResponse | null;
+  recentSeries: SeriesPointRaw[] | null;
+  loading?: boolean;
   datasetLast?: string | null;
   onClose: () => void;
   onMoreInfo: () => void;
 }
 
-// MiniChart using real telemetry series points from GET /stations/<slug>/series
-// Renders last 7 days of actual GWL observations relative to latest observation
-function MiniChart({ slug, referenceDate }: { slug: string | null; referenceDate?: string | null }) {
-  const ref = referenceDate ? new Date(referenceDate.replace(" ", "T")) : new Date();
-  const safeRef = Number.isNaN(ref.getTime()) ? new Date() : ref;
-  const from = new Date(safeRef.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
-  const to = safeRef.toISOString().split("T")[0];
-  const { data: seriesData, loading } = useStationSeries(slug, { from, to, limit: 50 });
-  const [containerWidth, setContainerWidth] = useState(0);
-  const CHART_H = 74;
-
-  const points = useMemo(() => {
-    if (!seriesData?.points || seriesData.points.length === 0) return [];
-    const valid = seriesData.points
-      .filter((p) => p.gwl != null)
-      .sort((a, b) => a.time.localeCompare(b.time));
-    if (valid.length === 0) return [];
-    const gwls = valid.map((p) => p.gwl!);
-    const min = Math.min(...gwls);
-    const max = Math.max(...gwls);
-    const range = max - min || 1;
-    return valid.map((p, i) => ({
-      value: (p.gwl! - min) / range,
-      time: p.time,
-      x: (i / Math.max(valid.length - 1, 1)) * 100,
-      y: (1 - (p.gwl! - min) / range) * CHART_H,
-    }));
-  }, [seriesData]);
-
-  const segments = useMemo(() => {
-    if (points.length < 2 || containerWidth === 0) return [];
-    return points.slice(1).map((pt, i) => {
-      const prev = points[i];
-      const x1 = (prev.x / 100) * containerWidth;
-      const y1 = prev.y;
-      const x2 = (pt.x / 100) * containerWidth;
-      const y2 = pt.y;
-      const dx = x2 - x1;
-      const dy = y2 - y1;
-      const length = Math.sqrt(dx * dx + dy * dy);
-      const angle = Math.atan2(dy, dx) * (180 / Math.PI);
-      return {
-        left: x1,
-        top: y1,
-        length,
-        angle,
-        isLast: i === points.length - 2,
-      };
-    });
-  }, [points, containerWidth]);
-
-  const dayLabels = useMemo(() => {
-    if (points.length <= 1) return [""];
-    const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const labels: string[] = [];
-    const step = Math.max(1, Math.floor(points.length / 6));
-    for (let i = 0; i < points.length; i += step) {
-      const d = new Date(points[i].time);
-      labels.push(days[d.getDay()]);
-    }
-    while (labels.length < 7) labels.push("");
-    return labels.slice(0, 7);
-  }, [points]);
-
-  if (loading || points.length === 0) {
-    return null;
-  }
-
-  return (
-    <View style={styles.chartSection}>
-      <Text style={styles.chartTitle}>
-        RECENT 7-DAY OBSERVATION TREND ({points.length} readings)
-      </Text>
-      <View style={styles.chartContainer}>
-        <View
-          style={styles.chartArea}
-          onLayout={(e) => setContainerWidth(e.nativeEvent.layout.width)}
-        >
-          <View style={styles.dottedLine} />
-          {segments.map((seg, idx) => (
-            <View
-              key={idx}
-              style={{
-                position: "absolute",
-                left: seg.left,
-                top: seg.top,
-                width: seg.length,
-                height: 2.5,
-                backgroundColor: colors.primary,
-                borderRadius: 1.25,
-                transformOrigin: "0 50%",
-                transform: [{ rotate: `${seg.angle}deg` }],
-              }}
-            >
-              {seg.isLast && (
-                <View style={styles.highlightDotOuter}>
-                  <View style={styles.highlightDotInner} />
-                </View>
-              )}
-            </View>
-          ))}
-        </View>
-
-        <View style={styles.chartLabels}>
-          {dayLabels.map((d, i) => (
-            <Text
-              key={i}
-              style={[
-                styles.chartDayLabel,
-                i === dayLabels.length - 1 && styles.chartDayLabelActive,
-              ]}
-            >
-              {d}
-            </Text>
-          ))}
-        </View>
-      </View>
-    </View>
-  );
+function safeFormatIstDate(iso: string | null): string {
+  if (!iso) return "Unknown date";
+  const ms = parseApiTimestampMs(iso);
+  if (ms == null) return iso;
+  return formatIstDate(new Date(ms).toISOString());
 }
 
 export default function StationDetailSheet({
@@ -160,42 +50,64 @@ export default function StationDetailSheet({
   fleetItem,
   station,
   forecast,
+  recentSeries,
+  loading = false,
   datasetLast,
   onClose,
   onMoreInfo,
 }: Props) {
-  const stationName = station?.station ?? fleetItem?.station ?? stationMeta?.station ?? "Station";
-  const districtName = station?.district ?? fleetItem?.district ?? stationMeta?.district ?? "District";
-  const lastDate = station?.last_date ?? fleetItem?.anchor_time ?? null;
-  const rawLevel = station?.last ?? fleetItem?.anchor ?? null;
+  const stationName =
+    station?.station ?? fleetItem?.station ?? stationMeta?.station ?? "Station";
+  const districtName =
+    station?.district ?? fleetItem?.district ?? stationMeta?.district ?? "District";
 
-  const { inactive, ageDays } = useMemo(
+  const resolved = useMemo(
     () =>
-      isDetailStationInactive(
-        lastDate,
-        station?.forecast?.plausible ?? fleetItem?.plausible,
-        !!(station?.forecast || forecast || (fleetItem && fleetItem.anchor_valid)),
+      resolveStationSheetState({
+        fleetItem,
+        stationDetail: station,
+        forecast,
+        recentSeries,
         datasetLast,
-        fleetItem
-      ),
-    [lastDate, station, forecast, fleetItem, datasetLast]
+      }),
+    [fleetItem, station, forecast, recentSeries, datasetLast]
   );
 
-  const severity = useMemo(
-    () => (inactive ? null : classifyDepthMbgl(rawLevel)),
-    [inactive, rawLevel]
-  );
+  // Wait cleanly while fetching telemetry + series so active stations never flash "Offline"
+  if (loading && recentSeries === null) {
+    return (
+      <View style={styles.sheetLoading}>
+        <View style={styles.handle} />
+        <View style={styles.headerRow}>
+          <View style={styles.headerLeft}>
+            <ActivityIndicator size="small" color={colors.primary} />
+            <View>
+              <Text style={styles.sheetTitle}>{stationName}</Text>
+              <Text style={styles.syncSubtitle}>Verifying live gov telemetry & series...</Text>
+            </View>
+          </View>
+          <TouchableOpacity
+            style={styles.closeBtn}
+            onPress={onClose}
+            activeOpacity={0.75}
+            accessibilityLabel="Close station sheet"
+          >
+            <Ionicons name="close" size={18} color={colors.textSecondary} />
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
 
-  // ── Inactive / Dead / Outdated Government Station View ─────────────────────
-  if (inactive || !station) {
-    const formattedLastDate = lastDate
-      ? formatIstDate(lastDate.replace(" ", "T"))
-      : "Unknown date";
+  // ── Offline / Outdated Government Station View ──────────────────────────────
+  if (!resolved.hasLiveTelemetry || resolved.effectiveRawGwl == null) {
+    const formattedLastDate = safeFormatIstDate(resolved.effectiveLastDate);
+    const ms = parseApiTimestampMs(resolved.effectiveLastDate);
     const ageLabel =
-      ageDays != null
-        ? `${Math.round(ageDays)} days old`
-        : lastDate
-        ? formatRelativeTime(lastDate.replace(" ", "T"))
+      resolved.ageDays != null
+        ? `${resolved.ageDays} days old`
+        : ms != null
+        ? formatRelativeTime(new Date(ms))
         : null;
 
     return (
@@ -204,7 +116,11 @@ export default function StationDetailSheet({
         <View style={styles.headerRow}>
           <View style={styles.headerLeft}>
             <View style={styles.inactiveIconBox}>
-              <Ionicons name="cloud-offline-outline" size={18} color={colors.severityInactiveText} />
+              <Ionicons
+                name="cloud-offline-outline"
+                size={18}
+                color={colors.severityInactiveText}
+              />
             </View>
             <Text style={styles.sheetTitle}>Station Telemetry Offline</Text>
           </View>
@@ -233,11 +149,18 @@ export default function StationDetailSheet({
         </Text>
 
         <View style={styles.noticeCard}>
-          <Ionicons name="information-circle" size={20} color={colors.warningDeep} style={{ marginTop: 1 }} />
+          <Ionicons
+            name="information-circle"
+            size={20}
+            color={colors.warningDeep}
+            style={{ marginTop: 1 }}
+          />
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={styles.noticeTitle}>No recent government server updates</Text>
             <Text style={styles.noticeBody}>
-              This monitoring station has not received recent valid readings from the government (NWIC) telemetry feed. Live severity scoring and 30-day forecasting are paused until fresh data resumes.
+              This monitoring station has not received recent valid readings from the government
+              (NWIC) telemetry feed. Live severity scoring and 30-day forecasting are paused until
+              fresh readings resume.
             </Text>
           </View>
         </View>
@@ -246,8 +169,8 @@ export default function StationDetailSheet({
           <View style={styles.archiveMetaItem}>
             <Text style={styles.archiveMetaLabel}>LAST RECORDED LEVEL</Text>
             <Text style={styles.archiveMetaVal}>
-              {rawLevel != null && Number.isFinite(rawLevel)
-                ? `${Math.abs(rawLevel).toFixed(2)} mbgl`
+              {resolved.effectiveRawGwl != null
+                ? `${Math.abs(resolved.effectiveRawGwl).toFixed(2)} mbgl`
                 : "Unavailable"}
             </Text>
           </View>
@@ -262,19 +185,11 @@ export default function StationDetailSheet({
         </View>
 
         <View style={styles.inactiveActions}>
-          <TouchableOpacity
-            style={styles.dismissBtn}
-            onPress={onClose}
-            activeOpacity={0.75}
-          >
+          <TouchableOpacity style={styles.dismissBtn} onPress={onClose} activeOpacity={0.75}>
             <Text style={styles.dismissBtnText}>Dismiss</Text>
           </TouchableOpacity>
-          {station && station.n_obs > 0 && (
-            <TouchableOpacity
-              style={styles.archiveBtn}
-              onPress={onMoreInfo}
-              activeOpacity={0.8}
-            >
+          {resolved.nObs > 0 && (
+            <TouchableOpacity style={styles.archiveBtn} onPress={onMoreInfo} activeOpacity={0.8}>
               <Text style={styles.archiveBtnText}>Historical Archive →</Text>
             </TouchableOpacity>
           )}
@@ -283,40 +198,27 @@ export default function StationDetailSheet({
     );
   }
 
-  // ── Active / Live Station View ─────────────────────────────────────────────
-  const level = Math.abs(station.last);
-  const median = station.district_context?.median;
-  const change30d = station.forecast?.change_30d_pred ?? fleetItem?.change_30d_m ?? 0;
-  const rawDay30 = forecast?.trajectory_30d?.level ?? station.forecast?.day30_pred ?? fleetItem?.q50_level ?? null;
-  const day30Pred = rawDay30 != null && Number.isFinite(rawDay30) ? Math.abs(rawDay30) : null;
-  const bandHalf = station.forecast?.band_half ?? fleetItem?.band_half_m ?? 0;
-  const q05 = station.forecast?.q05_level;
-  const q95 = station.forecast?.q95_level;
-  const direction = station.forecast?.direction ?? "stable";
-  const isRising = direction === "expected rise" || direction === "rising";
-  const changeLabel = change30d >= 0 ? `+${change30d.toFixed(2)}` : change30d.toFixed(2);
-
-  const bandLow =
-    q05 != null && Number.isFinite(q05)
-      ? Math.abs(q05).toFixed(2)
-      : Math.max(0, level - (bandHalf ?? 0)).toFixed(2);
-  const bandHigh =
-    q95 != null && Number.isFinite(q95)
-      ? Math.abs(q95).toFixed(2)
-      : (level + (bandHalf ?? 0)).toFixed(2);
+  // ── Live Station View (With or Without ML Forecast) ─────────────────────────
+  const level = Math.abs(resolved.effectiveRawGwl);
+  const { severity } = resolved;
 
   const medianSubtitle =
-    median == null || !Number.isFinite(median)
-      ? severity?.rangeLabel ?? "CGWB active node"
-      : Math.abs(level - Math.abs(median)) < 0.3
+    resolved.medianDepth == null
+      ? severity.rangeLabel
+      : Math.abs(level - resolved.medianDepth) < 0.3
       ? "Near district median"
-      : level < Math.abs(median)
+      : level < resolved.medianDepth
       ? "Shallower than median"
       : "Deeper than median";
 
-  const syncText = lastDate
-    ? `Last reading: ${formatIstDate(lastDate.replace(" ", "T"))}`
+  const syncText = resolved.effectiveLastDate
+    ? `Last reading: ${safeFormatIstDate(resolved.effectiveLastDate)}`
     : "Live telemetry";
+
+  const isRising = resolved.directionLabel === "rising";
+  const isDeclining = resolved.directionLabel === "declining";
+  const changeVal = resolved.change30d ?? 0;
+  const changeLabel = changeVal >= 0 ? `+${changeVal.toFixed(2)}` : changeVal.toFixed(2);
 
   return (
     <View style={styles.sheet}>
@@ -328,12 +230,14 @@ export default function StationDetailSheet({
       >
         <View style={styles.headerRow}>
           <View style={styles.headerLeft}>
-            <View style={[styles.waveIconBox, { backgroundColor: (severity?.color ?? colors.primary) + "18" }]}>
-              <Ionicons name="water" size={18} color={severity?.color ?? colors.primary} />
+            <View style={[styles.waveIconBox, { backgroundColor: severity.color + "18" }]}>
+              <Ionicons name="water" size={18} color={severity.color} />
             </View>
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={styles.sheetTitle}>Groundwater Status</Text>
-              <Text style={styles.syncSubtitle}>{syncText}</Text>
+              <Text style={styles.syncSubtitle} numberOfLines={1}>
+                {syncText}
+              </Text>
             </View>
           </View>
           <TouchableOpacity
@@ -355,29 +259,27 @@ export default function StationDetailSheet({
               {districtName.toUpperCase()} • {slug.toUpperCase()}
             </Text>
           </View>
-          {severity && (
-            <View
-              style={[
-                styles.severityBadge,
-                {
-                  backgroundColor: severity.bgColor,
-                  borderColor: severity.borderColor,
-                },
-              ]}
-            >
-              <View style={[styles.severityDot, { backgroundColor: severity.color }]} />
-              <Text style={[styles.severityText, { color: severity.textColor }]}>
-                {severity.label.toUpperCase()} ({severity.rangeLabel})
-              </Text>
-            </View>
-          )}
+          <View
+            style={[
+              styles.severityBadge,
+              {
+                backgroundColor: severity.bgColor,
+                borderColor: severity.borderColor,
+              },
+            ]}
+          >
+            <View style={[styles.severityDot, { backgroundColor: severity.color }]} />
+            <Text style={[styles.severityText, { color: severity.textColor }]}>
+              {severity.label.toUpperCase()} ({severity.rangeLabel})
+            </Text>
+          </View>
         </View>
 
         <View style={styles.twoCards}>
           <View style={styles.kpiCard}>
             <View style={styles.kpiCardHeader}>
               <Text style={styles.kpiLabel}>DEPTH BELOW GROUND</Text>
-              <View style={[styles.statusCircle, { backgroundColor: severity?.color ?? colors.positive }]}>
+              <View style={[styles.statusCircle, { backgroundColor: severity.color }]}>
                 <Ionicons name="checkmark" size={10} color={colors.onPrimary} />
               </View>
             </View>
@@ -385,7 +287,7 @@ export default function StationDetailSheet({
               <Text style={styles.kpiValue}>{level.toFixed(2)}</Text>
               <Text style={styles.kpiUnit}> mbgl</Text>
             </Text>
-            <Text style={[styles.kpiSub, { color: severity?.textColor ?? colors.positiveText }]}>
+            <Text style={[styles.kpiSub, { color: severity.textColor }]} numberOfLines={1}>
               {medianSubtitle}
             </Text>
           </View>
@@ -394,58 +296,85 @@ export default function StationDetailSheet({
             <View style={styles.kpiCardHeader}>
               <Text style={[styles.kpiLabel, { color: colors.primaryDeep }]}>30-DAY OUTLOOK</Text>
               <Ionicons
-                name={isRising ? "trending-up" : "trending-down"}
+                name={
+                  !resolved.forecastAvailable
+                    ? "help-circle-outline"
+                    : isRising
+                    ? "trending-up"
+                    : isDeclining
+                    ? "trending-down"
+                    : "remove-outline"
+                }
                 size={15}
-                color={isRising ? colors.positive : colors.negative}
+                color={
+                  !resolved.forecastAvailable
+                    ? colors.textMuted
+                    : isRising
+                    ? colors.positive
+                    : isDeclining
+                    ? colors.negative
+                    : colors.primary
+                }
               />
             </View>
-            {day30Pred != null ? (
+            {resolved.forecastAvailable && resolved.day30Depth != null ? (
               <>
                 <Text style={styles.kpiValueContainer}>
                   <Text style={[styles.kpiValue, { color: colors.primary }]}>
-                    {day30Pred.toFixed(2)}
+                    {resolved.day30Depth.toFixed(2)}
                   </Text>
                   <Text style={[styles.kpiUnit, { color: colors.primary }]}> mbgl</Text>
                 </Text>
-                <Text style={styles.forecastSub}>
+                <Text style={styles.forecastSub} numberOfLines={1}>
                   <Text
                     style={[
                       styles.forecastSubValue,
-                      { color: isRising ? colors.positiveDeep : colors.negativeDeep },
+                      {
+                        color: isRising
+                          ? colors.positiveDeep
+                          : isDeclining
+                          ? colors.negativeDeep
+                          : colors.textSecondary,
+                      },
                     ]}
                   >
                     {changeLabel}m
                   </Text>
                   <Text style={styles.forecastSubText}>
                     {" "}
-                    {isRising ? "expected recovery" : "expected decline"}
+                    {isRising ? "recovery" : isDeclining ? "decline" : "steady"}
                   </Text>
                 </Text>
               </>
             ) : (
-              <Text style={[styles.forecastSubText, { marginTop: 8, fontSize: 12 }]}>
-                Forecast pending for this cycle
-              </Text>
+              <View style={{ marginTop: 4, gap: 2 }}>
+                <Text style={styles.unavailableValue}>Unavailable</Text>
+                <Text style={styles.forecastUnavailableHint} numberOfLines={2}>
+                  Telemetry active; model sequence incomplete
+                </Text>
+              </View>
             )}
           </View>
         </View>
 
-        {forecast && (
-          <View style={styles.calibrationRow}>
-            <View style={styles.calibrationLeft}>
-              <Ionicons name="analytics-outline" size={15} color={colors.primary} />
-              <Text style={styles.calibrationLabel}>90% Band:</Text>
-              <Text style={styles.calibrationValues}>
-                {bandLow}–{bandHigh} mbgl
-              </Text>
+        {resolved.forecastAvailable &&
+          resolved.bandLow != null &&
+          resolved.bandHigh != null && (
+            <View style={styles.calibrationRow}>
+              <View style={styles.calibrationLeft}>
+                <Ionicons name="analytics-outline" size={15} color={colors.primary} />
+                <Text style={styles.calibrationLabel}>90% Band:</Text>
+                <Text style={styles.calibrationValues}>
+                  {resolved.bandLow.toFixed(2)}–{resolved.bandHigh.toFixed(2)} mbgl
+                </Text>
+              </View>
+              <View style={styles.mlBadge}>
+                <Text style={styles.mlBadgeText}>TRAJ V2</Text>
+              </View>
             </View>
-            <View style={styles.mlBadge}>
-              <Text style={styles.mlBadgeText}>TRAJ V2</Text>
-            </View>
-          </View>
-        )}
+          )}
 
-        <MiniChart slug={station.slug} referenceDate={lastDate} />
+        <StationMiniChart chartWindow={resolved.chartWindow} accentColor={severity.color} />
 
         <TouchableOpacity style={styles.ctaButton} activeOpacity={0.8} onPress={onMoreInfo}>
           <Text style={styles.ctaText}>Open Full Station Analysis</Text>
@@ -464,14 +393,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.sm,
     paddingBottom: spacing.lg,
-    maxHeight: SCREEN_H * 0.72,
+    maxHeight: SCREEN_H * 0.75,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    borderColor: colors.glassBorder,
+    ...elevation.high,
+  },
+  sheetLoading: {
+    backgroundColor: colors.glassSurfaceStrong,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xl,
     borderWidth: 1,
     borderBottomWidth: 0,
     borderColor: colors.glassBorder,
     ...elevation.high,
   },
   sheetInactive: {
-    backgroundColor: "rgba(248, 250, 252, 0.94)",
+    backgroundColor: "rgba(248, 250, 252, 0.95)",
     borderColor: colors.severityInactiveBorder,
   },
   scrollContent: {
@@ -501,8 +442,8 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 11,
-    justifyContent: "center",
     alignItems: "center",
+    justifyContent: "center",
   },
   inactiveIconBox: {
     width: 34,
@@ -511,26 +452,27 @@ const styles = StyleSheet.create({
     backgroundColor: colors.severityInactiveBg,
     borderWidth: 1,
     borderColor: colors.severityInactiveBorder,
-    justifyContent: "center",
     alignItems: "center",
+    justifyContent: "center",
   },
   sheetTitle: {
-    ...typography.titleMd,
-    fontWeight: "800",
+    fontSize: 15,
+    fontWeight: "700",
     color: colors.textPrimary,
   },
   syncSubtitle: {
     fontSize: 11,
     color: colors.textMuted,
     fontWeight: "500",
+    marginTop: 1,
   },
   closeBtn: {
     width: 30,
     height: 30,
     borderRadius: 15,
-    backgroundColor: colors.divider,
-    justifyContent: "center",
+    backgroundColor: "rgba(15, 23, 42, 0.06)",
     alignItems: "center",
+    justifyContent: "center",
   },
   titleMetaRow: {
     flexDirection: "row",
@@ -540,26 +482,27 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   stationNameTitle: {
-    fontSize: 17,
-    fontWeight: "800",
+    fontSize: 19,
+    fontWeight: "700",
     color: colors.textPrimary,
+    marginBottom: 2,
   },
   stationIdLine: {
-    fontSize: 10.5,
-    fontWeight: "700",
+    fontSize: 11,
+    fontWeight: "600",
     color: colors.textMuted,
     letterSpacing: 0.4,
-    marginTop: 2,
     marginBottom: spacing.xs,
   },
   severityBadge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    paddingHorizontal: spacing.sm + 2,
+    paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radii.full,
     borderWidth: 1,
+    gap: 5,
+    alignSelf: "flex-start",
   },
   severityDot: {
     width: 7,
@@ -567,208 +510,24 @@ const styles = StyleSheet.create({
     borderRadius: 3.5,
   },
   severityText: {
-    fontSize: 10,
-    fontWeight: "800",
+    fontSize: 9.5,
+    fontWeight: "700",
     letterSpacing: 0.3,
   },
-  twoCards: {
-    flexDirection: "row",
-    gap: spacing.md,
-    marginBottom: spacing.md,
-  },
-  kpiCard: {
-    flex: 1,
-    backgroundColor: "rgba(255, 255, 255, 0.78)",
-    borderRadius: 18,
-    padding: spacing.md + 2,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  kpiCardForecast: {
-    backgroundColor: colors.glassTintBlue,
-    borderColor: colors.primaryLight,
-  },
-  kpiCardHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: spacing.xs,
-  },
-  kpiLabel: {
-    fontSize: 9.5,
-    fontWeight: "800",
-    color: colors.textSecondary,
-    letterSpacing: 0.4,
-  },
-  statusCircle: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  kpiValueContainer: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    marginBottom: 3,
-    marginTop: 2,
-  },
-  kpiValue: {
-    fontSize: 25,
-    fontWeight: "800",
-    color: colors.textPrimary,
-  },
-  kpiUnit: {
-    fontSize: 13,
-    color: colors.textMuted,
-    fontWeight: "600",
-  },
-  kpiSub: {
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  forecastSub: {
-    fontSize: 11,
-  },
-  forecastSubValue: {
-    fontWeight: "800",
-  },
-  forecastSubText: {
-    color: colors.textSecondary,
-  },
-  calibrationRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: colors.glassSurfaceSubtle,
-    borderRadius: 12,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 2,
-    marginBottom: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  calibrationLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs + 2,
-    flex: 1,
-  },
-  calibrationLabel: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    fontWeight: "600",
-  },
-  calibrationValues: {
-    fontSize: 11.5,
-    color: colors.textPrimary,
-    fontWeight: "800",
-  },
-  mlBadge: {
-    backgroundColor: colors.surface,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
-  },
-  mlBadgeText: {
-    color: colors.primary,
-    fontWeight: "800",
-    fontSize: 9.5,
-  },
-  chartSection: {
-    marginBottom: spacing.md,
-  },
-  chartTitle: {
-    fontSize: 10,
-    fontWeight: "800",
-    color: colors.textSecondary,
-    letterSpacing: 0.4,
-    marginBottom: spacing.sm,
-  },
-  chartContainer: {
-    gap: spacing.xs,
-  },
-  chartArea: {
-    height: 74,
-    position: "relative",
-  },
-  dottedLine: {
-    position: "absolute",
-    top: 5,
-    left: 0,
-    right: 0,
-    height: 1,
-    borderStyle: "dashed",
-    borderWidth: 1,
-    borderColor: "rgba(0,0,0,0.08)",
-  },
-  highlightDotOuter: {
-    position: "absolute",
-    top: -8,
-    right: -8,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: "rgba(2, 132, 199, 0.2)",
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "rgba(2, 132, 199, 0.4)",
-    zIndex: 10,
-  },
-  highlightDotInner: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.primary,
-  },
-  chartLabels: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: spacing.xs,
-  },
-  chartDayLabel: {
-    fontSize: 10.5,
-    color: colors.textMuted,
-    fontWeight: "500",
-  },
-  chartDayLabelActive: {
-    color: colors.primary,
-    fontWeight: "700",
-  },
-  ctaButton: {
-    flexDirection: "row",
-    backgroundColor: colors.primary,
-    borderRadius: 16,
-    paddingVertical: spacing.md + 2,
-    paddingHorizontal: spacing.xl,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.sm,
-    ...elevation.medium,
-  },
-  ctaText: {
-    fontSize: 15,
-    color: colors.onPrimary,
-    fontWeight: "700",
-  },
-  // Inactive station styles
   inactiveBadgeRow: {
     flexDirection: "row",
-    marginBottom: spacing.xs,
+    marginBottom: spacing.xs + 2,
   },
   inactiveBadge: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.full,
     backgroundColor: colors.severityInactiveBg,
     borderWidth: 1,
     borderColor: colors.severityInactiveBorder,
-    borderRadius: radii.full,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 4,
   },
   inactiveDashDot: {
     width: 8,
@@ -780,9 +539,9 @@ const styles = StyleSheet.create({
   },
   inactiveBadgeText: {
     fontSize: 10,
-    fontWeight: "800",
+    fontWeight: "700",
     color: colors.severityInactiveText,
-    letterSpacing: 0.4,
+    letterSpacing: 0.5,
   },
   noticeCard: {
     flexDirection: "row",
@@ -790,45 +549,48 @@ const styles = StyleSheet.create({
     gap: spacing.sm + 2,
     backgroundColor: colors.warningBg,
     borderWidth: 1,
-    borderColor: colors.warningBorder,
+    borderColor: "rgba(245, 158, 11, 0.35)",
     borderRadius: 16,
     padding: spacing.md,
-    marginTop: spacing.xs,
+    marginTop: spacing.sm,
     marginBottom: spacing.md,
   },
   noticeTitle: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: "700",
     color: colors.warningText,
   },
   noticeBody: {
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 12.5,
+    lineHeight: 18,
     color: colors.warningText,
+    opacity: 0.9,
   },
   archiveMetaCard: {
     flexDirection: "row",
-    backgroundColor: colors.surface,
-    borderRadius: 16,
+    alignItems: "center",
+    backgroundColor: "rgba(255, 255, 255, 0.8)",
     borderWidth: 1,
     borderColor: colors.border,
+    borderRadius: 16,
     padding: spacing.md,
     marginBottom: spacing.md,
   },
   archiveMetaItem: {
     flex: 1,
-    gap: 2,
+    gap: 3,
   },
   archiveDivider: {
     width: 1,
+    height: 32,
     backgroundColor: colors.border,
     marginHorizontal: spacing.md,
   },
   archiveMetaLabel: {
     fontSize: 9.5,
-    fontWeight: "800",
+    fontWeight: "700",
     color: colors.textMuted,
-    letterSpacing: 0.4,
+    letterSpacing: 0.5,
   },
   archiveMetaVal: {
     fontSize: 13,
@@ -837,16 +599,15 @@ const styles = StyleSheet.create({
   },
   inactiveActions: {
     flexDirection: "row",
-    gap: spacing.sm,
+    gap: spacing.sm + 2,
   },
   dismissBtn: {
     flex: 1,
-    backgroundColor: colors.divider,
+    height: 46,
     borderRadius: 14,
-    paddingVertical: spacing.md,
+    backgroundColor: "rgba(15, 23, 42, 0.06)",
     alignItems: "center",
-    borderWidth: 1,
-    borderColor: colors.border,
+    justifyContent: "center",
   },
   dismissBtnText: {
     fontSize: 14,
@@ -855,14 +616,145 @@ const styles = StyleSheet.create({
   },
   archiveBtn: {
     flex: 1.4,
-    backgroundColor: colors.primary,
+    height: 46,
     borderRadius: 14,
-    paddingVertical: spacing.md,
+    backgroundColor: colors.primary,
     alignItems: "center",
+    justifyContent: "center",
   },
   archiveBtnText: {
     fontSize: 14,
     fontWeight: "700",
+    color: colors.onPrimary,
+  },
+  twoCards: {
+    flexDirection: "row",
+    gap: spacing.md,
+    marginBottom: spacing.md,
+  },
+  kpiCard: {
+    flex: 1,
+    backgroundColor: "rgba(255, 255, 255, 0.72)",
+    borderRadius: 18,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.9)",
+  },
+  kpiCardForecast: {
+    backgroundColor: colors.glassTintBlue,
+    borderColor: "rgba(25, 118, 210, 0.18)",
+  },
+  kpiCardHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 6,
+  },
+  kpiLabel: {
+    ...typography.statLabel,
+    fontSize: 9.5,
+    color: colors.textMuted,
+    letterSpacing: 0.4,
+    flexShrink: 1,
+  },
+  statusCircle: {
+    width: 17,
+    height: 17,
+    borderRadius: 8.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  kpiValueContainer: {
+    marginBottom: 4,
+  },
+  kpiValue: {
+    fontSize: 22,
+    fontWeight: "800",
+    color: colors.textPrimary,
+    fontVariant: ["tabular-nums"],
+  },
+  kpiUnit: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: colors.textMuted,
+  },
+  kpiSub: {
+    fontSize: 11.5,
+    fontWeight: "600",
+  },
+  forecastSub: {
+    fontSize: 11.5,
+  },
+  forecastSubValue: {
+    fontWeight: "700",
+  },
+  forecastSubText: {
+    color: colors.primaryDeep,
+  },
+  unavailableValue: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: colors.textSecondary,
+  },
+  forecastUnavailableHint: {
+    fontSize: 11,
+    lineHeight: 15,
+    color: colors.textMuted,
+  },
+  calibrationRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: colors.glassTintBlue,
+    borderWidth: 1,
+    borderColor: "rgba(25, 118, 210, 0.16)",
+    borderRadius: 14,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm + 1,
+    marginBottom: spacing.md,
+  },
+  calibrationLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flex: 1,
+  },
+  calibrationLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: colors.primaryDeep,
+  },
+  calibrationValues: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: colors.textPrimary,
+    fontVariant: ["tabular-nums"],
+  },
+  mlBadge: {
+    backgroundColor: colors.primary,
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: radii.full,
+  },
+  mlBadgeText: {
+    fontSize: 9.5,
+    fontWeight: "700",
+    color: colors.onPrimary,
+    letterSpacing: 0.5,
+  },
+  ctaButton: {
+    backgroundColor: colors.primary,
+    borderRadius: 16,
+    height: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    ...elevation.medium,
+  },
+  ctaText: {
+    fontWeight: "700",
+    fontSize: 15,
     color: colors.onPrimary,
   },
 });

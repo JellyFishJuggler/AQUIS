@@ -125,54 +125,49 @@ export function classifyDepthMbgl(rawLevel: number | null | undefined): Severity
   return SEVERITY_META.very_low;
 }
 
+function computeAgeDays(olderIso: string | null | undefined, newerIso: string | null | undefined): number | null {
+  if (!olderIso) return null;
+  const aStr = olderIso.includes("T") ? olderIso : olderIso.replace(" ", "T");
+  const aMs = new Date(aStr.endsWith("Z") ? aStr : `${aStr}Z`).getTime();
+  if (Number.isNaN(aMs)) return null;
+  let bMs = Date.now();
+  if (newerIso) {
+    const bStr = newerIso.includes("T") ? newerIso : newerIso.replace(" ", "T");
+    const parsedB = new Date(bStr.endsWith("Z") ? bStr : `${bStr}Z`).getTime();
+    if (!Number.isNaN(parsedB)) bMs = parsedB;
+  }
+  return Math.max(0, Math.round((bMs - aMs) / 86_400_000));
+}
+
 /**
  * Determine if a station's fleet forecast record is stale/unreliable/missing live data.
+ * Also compares `anchor_time` against `datasetLast` to catch anchors that drifted >45 days
+ * after the fleet scan snapshot was generated.
  */
-export function isFleetItemInactive(item: FleetForecastItem | undefined): boolean {
+export function isFleetItemInactive(
+  item: FleetForecastItem | undefined,
+  datasetLast?: string | null
+): boolean {
   if (!item) return true;
   if (!item.anchor_valid || item.anchor == null || !Number.isFinite(item.anchor)) return true;
   if (item.category === "unreliable") return true;
   if (item.anchor_age_days != null && item.anchor_age_days > STALE_AGE_DAYS) return true;
+  if (datasetLast && item.anchor_time) {
+    const ageVsDataset = computeAgeDays(item.anchor_time, datasetLast);
+    if (ageVsDataset != null && ageVsDataset > STALE_AGE_DAYS) return true;
+  }
   return false;
 }
 
 /**
  * Classify a station for map rendering from its fleet forecast entry.
  */
-export function classifyFleetStation(item: FleetForecastItem | undefined): SeverityInfo {
-  if (isFleetItemInactive(item)) {
+export function classifyFleetStation(
+  item: FleetForecastItem | undefined,
+  datasetLast?: string | null
+): SeverityInfo {
+  if (isFleetItemInactive(item, datasetLast)) {
     return SEVERITY_META.inactive;
   }
   return classifyDepthMbgl(item!.anchor);
-}
-
-/**
- * Check if a station detail response (`GET /stations/<slug>`) represents an outdated / dead gov station.
- */
-export function isDetailStationInactive(
-  lastDate: string | null | undefined,
-  forecastPlausible: boolean | null | undefined,
-  hasForecast: boolean,
-  referenceIso?: string | null,
-  fleetItem?: FleetForecastItem
-): { inactive: boolean; ageDays: number | null } {
-  if (fleetItem && isFleetItemInactive(fleetItem)) {
-    return { inactive: true, ageDays: fleetItem.anchor_age_days };
-  }
-
-  let ageDays: number | null = fleetItem?.anchor_age_days ?? null;
-  if (ageDays == null && lastDate) {
-    const refMs = referenceIso ? new Date(referenceIso.replace(" ", "T")).getTime() : Date.now();
-    const lastMs = new Date(lastDate.replace(" ", "T")).getTime();
-    if (!Number.isNaN(refMs) && !Number.isNaN(lastMs)) {
-      ageDays = Math.max(0, Math.round((refMs - lastMs) / 86_400_000));
-    }
-  }
-
-  const staleByDate = ageDays != null && ageDays > STALE_AGE_DAYS;
-  const badForecast = !hasForecast || forecastPlausible === false;
-  return {
-    inactive: staleByDate || badForecast,
-    ageDays,
-  };
 }

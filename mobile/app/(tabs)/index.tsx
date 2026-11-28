@@ -12,10 +12,10 @@ import {
 import { WebView } from "react-native-webview";
 import { useRouter } from "expo-router";
 import { useStations, useFleetForecasts, useApiHealth } from "@/hooks";
-import { fetchStationFacts, fetchForecast } from "@/services/api";
+import { fetchStationFacts, fetchForecast, fetchStationSeries } from "@/services/api";
 import { getStoredUserName } from "@/utils/onboarding";
 import { colors, typography } from "@/constants/colors";
-import { spacing, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
+import { spacing, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import StationDetailSheet from "@/features/map/components/StationDetailSheet";
 import { MapHeader } from "@/features/map/components/MapHeader";
 import {
@@ -26,8 +26,14 @@ import { SeverityLegendModal } from "@/features/map/components/SeverityLegendMod
 import { LEAFLET_HTML } from "@/features/map/constants/leafletHtml";
 import {
   classifyFleetStation,
+  type SeverityInfo,
   type SeverityTier,
 } from "@/features/map/utils/severity";
+import {
+  parseApiTimestampMs,
+  resolveStationSheetState,
+  type SeriesPointRaw,
+} from "@/features/map/utils/telemetry";
 import type { FleetForecastItem, StationDetailResponse } from "@/types/api";
 import type { ForecastResponse } from "@/types/forecast";
 
@@ -42,41 +48,54 @@ const EMPTY_COUNTS: Record<SeverityTier, number> = {
   inactive: 0,
 };
 
+function computeRecentWindowDates(datasetLast: string | null | undefined): {
+  from: string;
+  to: string;
+} {
+  const refMs = parseApiTimestampMs(datasetLast) ?? Date.now();
+  const toDate = new Date(refMs).toISOString().split("T")[0];
+  const fromDate = new Date(refMs - 45 * 86_400_000).toISOString().split("T")[0];
+  return { from: fromDate, to: toDate };
+}
+
 export default function MapHomeScreen() {
   const router = useRouter();
+  const webviewRef = useRef<WebView>(null);
+
   const { data: stations, loading: stationsLoading, error: stationsError } = useStations();
   const { data: fleetForecastsData, loading: fleetLoading } = useFleetForecasts(2000);
   const { data: healthData } = useApiHealth();
 
-  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
-  const [stationDetail, setStationDetail] = useState<StationDetailResponse | null>(null);
-  const [stationForecast, setStationForecast] = useState<ForecastResponse | null>(null);
-  const [loadingDetail, setLoadingDetail] = useState(false);
-  const [mapWebViewReady, setMapWebViewReady] = useState(false);
+  const [userName, setUserName] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<MapSeverityFilter>("all");
   const [legendOpen, setLegendOpen] = useState(false);
-  const [userName, setUserName] = useState<string | null>(null);
 
-  const webviewRef = useRef<WebView>(null);
-  const sheetY = useRef(new Animated.Value(SCREEN_H)).current;
-  const sheetVisible = useRef(false);
+  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [stationDetail, setStationDetail] = useState<StationDetailResponse | null>(null);
+  const [stationForecast, setStationForecast] = useState<ForecastResponse | null>(null);
+  const [recentSeries, setRecentSeries] = useState<SeriesPointRaw[] | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [mapWebViewReady, setMapWebViewReady] = useState(false);
+  // Live severity updates discovered when inspecting individual stations in /series
+  const [liveOverrides, setLiveOverrides] = useState<Record<string, SeverityInfo>>({});
 
   useEffect(() => {
-    getStoredUserName().then((n) => {
-      if (n && n.trim()) setUserName(n.trim());
-    });
+    getStoredUserName().then(setUserName);
   }, []);
 
   const userInitials = useMemo(() => {
-    if (!userName) return null;
-    return userName
-      .split(/\s+/)
-      .map((w) => w[0])
-      .join("")
-      .toUpperCase()
-      .slice(0, 2);
+    if (!userName?.trim()) return "";
+    const parts = userName.trim().split(/\s+/);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    }
+    return parts[0].slice(0, 2).toUpperCase();
   }, [userName]);
+
+  const sheetY = useRef(new Animated.Value(SCREEN_H)).current;
+  const sheetVisible = useRef(false);
+  const activeTapId = useRef(0);
 
   const showSheet = useCallback(() => {
     sheetVisible.current = true;
@@ -89,6 +108,7 @@ export default function MapHomeScreen() {
   }, [sheetY]);
 
   const hideSheet = useCallback(() => {
+    activeTapId.current += 1;
     Animated.spring(sheetY, {
       toValue: SCREEN_H,
       useNativeDriver: true,
@@ -99,8 +119,11 @@ export default function MapHomeScreen() {
       setSelectedSlug(null);
       setStationDetail(null);
       setStationForecast(null);
+      setRecentSeries(null);
     });
   }, [sheetY]);
+
+  const datasetLast = healthData?.dataset_last ?? fleetForecastsData?.generated_at ?? null;
 
   const fleetMap = useMemo(() => {
     const map = new Map<string, FleetForecastItem>();
@@ -117,10 +140,11 @@ export default function MapHomeScreen() {
       .filter((s) => s.lat !== 0 && s.lon !== 0)
       .map((s) => {
         const fleetItem = s.slug ? fleetMap.get(s.slug) : undefined;
-        const severity = classifyFleetStation(fleetItem);
+        const override = s.slug ? liveOverrides[s.slug] : undefined;
+        const severity = override ?? classifyFleetStation(fleetItem, datasetLast);
         return { station: s, fleetItem, severity };
       });
-  }, [stations, fleetMap]);
+  }, [stations, fleetMap, liveOverrides, datasetLast]);
 
   const severityCounts = useMemo(() => {
     const counts: Record<SeverityTier, number> = { ...EMPTY_COUNTS };
@@ -152,25 +176,57 @@ export default function MapHomeScreen() {
 
   const handleStationTap = useCallback(
     async (slug: string) => {
+      const tapId = ++activeTapId.current;
       setSelectedSlug(slug);
       setStationDetail(null);
       setStationForecast(null);
+      setRecentSeries(null);
       setLoadingDetail(true);
       showSheet();
+
+      const { from, to } = computeRecentWindowDates(datasetLast);
       try {
-        const [detail, fc] = await Promise.allSettled([
+        const [detailRes, fcRes, seriesRes] = await Promise.allSettled([
           fetchStationFacts(slug),
           fetchForecast(slug),
+          fetchStationSeries(slug, { from, to, limit: 300 }),
         ]);
-        if (detail.status === "fulfilled") setStationDetail(detail.value);
-        if (fc.status === "fulfilled") setStationForecast(fc.value);
+
+        if (activeTapId.current !== tapId) return;
+
+        const detailVal = detailRes.status === "fulfilled" ? detailRes.value : null;
+        const fcVal = fcRes.status === "fulfilled" ? fcRes.value : null;
+        const seriesVal =
+          seriesRes.status === "fulfilled" ? seriesRes.value.points ?? [] : [];
+
+        setStationDetail(detailVal);
+        setStationForecast(fcVal);
+        setRecentSeries(seriesVal);
+
+        // Reconcile marker severity if live telemetry differs from fleet scan snapshot
+        const fleetItem = fleetMap.get(slug);
+        const resolved = resolveStationSheetState({
+          fleetItem,
+          stationDetail: detailVal,
+          forecast: fcVal,
+          recentSeries: seriesVal,
+          datasetLast,
+        });
+        setLiveOverrides((prev) => ({
+          ...prev,
+          [slug]: resolved.severity,
+        }));
       } catch {
-        // Handled cleanly in StationDetailSheet
+        if (activeTapId.current === tapId) {
+          setRecentSeries([]);
+        }
       } finally {
-        setLoadingDetail(false);
+        if (activeTapId.current === tapId) {
+          setLoadingDetail(false);
+        }
       }
     },
-    [showSheet]
+    [showSheet, datasetLast, fleetMap]
   );
 
   const mapFallbackMessage = useMemo(() => {
@@ -299,7 +355,7 @@ export default function MapHomeScreen() {
         liveCount={liveCount}
         inactiveCount={inactiveCount}
         totalStations={enrichedStations.length}
-        datasetLast={healthData?.dataset_last ?? fleetForecastsData?.generated_at ?? null}
+        datasetLast={datasetLast}
         loading={stationsLoading || fleetLoading}
         hasError={!!stationsError}
         userInitials={userInitials}
@@ -334,28 +390,22 @@ export default function MapHomeScreen() {
           ]}
           {...panResponder.panHandlers}
         >
-          {loadingDetail && !stationDetail && !selectedFleetItem ? (
-            <View style={styles.sheetLoading}>
-              <View style={styles.handle} />
-              <ActivityIndicator size="large" color={colors.primary} />
-              <Text style={styles.sheetLoadingText}>Loading station telemetry...</Text>
-            </View>
-          ) : (
-            <StationDetailSheet
-              slug={selectedSlug}
-              stationMeta={selectedStationMeta}
-              fleetItem={selectedFleetItem}
-              station={stationDetail}
-              forecast={stationForecast}
-              datasetLast={healthData?.dataset_last ?? fleetForecastsData?.generated_at ?? null}
-              onClose={hideSheet}
-              onMoreInfo={() => {
-                const targetSlug = selectedSlug;
-                hideSheet();
-                if (targetSlug) router.push(`/station/${targetSlug}`);
-              }}
-            />
-          )}
+          <StationDetailSheet
+            slug={selectedSlug}
+            stationMeta={selectedStationMeta}
+            fleetItem={selectedFleetItem}
+            station={stationDetail}
+            forecast={stationForecast}
+            recentSeries={recentSeries}
+            loading={loadingDetail}
+            datasetLast={datasetLast}
+            onClose={hideSheet}
+            onMoreInfo={() => {
+              const targetSlug = selectedSlug;
+              hideSheet();
+              if (targetSlug) router.push(`/station/${targetSlug}`);
+            }}
+          />
         </Animated.View>
       )}
     </View>
@@ -391,31 +441,5 @@ const styles = StyleSheet.create({
     right: 0,
     paddingBottom: BOTTOM_NAV_CLEARANCE,
     zIndex: 30,
-  },
-  handle: {
-    width: 44,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.borderStrong,
-    alignSelf: "center",
-    marginTop: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  sheetLoading: {
-    backgroundColor: colors.glassSurfaceStrong,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderWidth: 1,
-    borderBottomWidth: 0,
-    borderColor: colors.glassBorder,
-    padding: spacing.xl,
-    alignItems: "center",
-    gap: spacing.md,
-    ...elevation.high,
-  },
-  sheetLoadingText: {
-    ...typography.body,
-    color: colors.textSecondary,
-    fontWeight: "600",
   },
 });
