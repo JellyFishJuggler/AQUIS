@@ -59,17 +59,17 @@ export function StationForecastView({
   const anchorGwl = Math.abs(forecastAny?.anchor_gwl ?? facts?.last ?? 0);
   const rawDay30Pred =
     forecast?.trajectory_30d?.level ?? facts?.forecast?.day30_pred ?? null;
-  const currentDepth =
+  const currentSigned =
     facts?.last != null && Number.isFinite(facts.last)
-      ? Math.abs(facts.last)
+      ? -Math.abs(facts.last)
       : null;
   const day30Pred =
     rawDay30Pred != null && Number.isFinite(rawDay30Pred)
-      ? Math.abs(rawDay30Pred)
+      ? -Math.abs(rawDay30Pred)
       : null;
   const change30d =
-    day30Pred != null && currentDepth != null
-      ? day30Pred - currentDepth
+    day30Pred != null && currentSigned != null
+      ? day30Pred - currentSigned
       : (facts?.forecast?.change_30d_pred ?? 0);
   const direction = facts?.forecast?.direction ?? "stable";
   const isRising = change30d >= 0;
@@ -220,8 +220,8 @@ export function StationForecastView({
                   <Text style={styles.chartEmptyTitle}>Forecast not available right now</Text>
                   <Text style={styles.chartEmptyText}>
                     {hasForecastError
-                      ? "The prediction model hasn't generated trajectory data for this station yet."
-                      : "Trajectory data not yet generated for this station."}
+                      ? "Recent telemetry updates from the government monitoring server are not available for this station yet."
+                      : "Recent telemetry updates from the government monitoring server are not available for this station yet."}
                   </Text>
                 </View>
               )}

@@ -80,7 +80,7 @@ export function ForecastChartCanvas({
   domain: propDomain,
   crosshairDay = null,
 }: ForecastChartCanvasProps) {
-  // 1. Filter out NaN, non-finite, sentinel values (|q| > 1000)
+  // 1. Filter out NaN, non-finite, sentinel values and normalize to negative mbgl
   const validData = useMemo(() => {
     if (!data || !Array.isArray(data)) return [];
     return data
@@ -97,6 +97,17 @@ export function ForecastChartCanvas({
           Math.abs(q95) <= 1000
         );
       })
+      .map((p) => {
+        const s05 = -Math.abs(p.q05);
+        const s50 = -Math.abs(p.q50);
+        const s95 = -Math.abs(p.q95);
+        return {
+          ...p,
+          q05: Math.min(s05, s95),
+          q50: s50,
+          q95: Math.max(s05, s95),
+        };
+      })
       .sort((a, b) => a.day - b.day);
   }, [data]);
 
@@ -112,7 +123,7 @@ export function ForecastChartCanvas({
   const plotW = Math.max(10, width - padding.left - padding.right);
   const plotH = Math.max(10, height - padding.top - padding.bottom);
 
-  // 2. Compute default domain if not provided (focus on q50 deviation so curve is never flat)
+  // 2. Compute default domain including q05-q95 funnel so the light-blue funnel is always visible
   const activeDomain = useMemo<ChartDomain>(() => {
     if (propDomain) return propDomain;
 
@@ -123,36 +134,17 @@ export function ForecastChartCanvas({
       return { dayMin, dayMax, yMin: -20, yMax: -10 };
     }
 
-    const rawFirst = validData[0].q50;
     const alignedAnchor =
-      anchor != null && Number.isFinite(anchor)
-        ? rawFirst < 0 && anchor > 0
-          ? -Math.abs(anchor)
-          : rawFirst >= 0 && anchor < 0
-          ? Math.abs(anchor)
-          : anchor
-        : null;
-
-    const q50Vals = validData.map((p) => p.q50);
-    if (alignedAnchor != null) q50Vals.push(alignedAnchor);
-    const q50Min = Math.min(...q50Vals);
-    const q50Max = Math.max(...q50Vals);
-    const q50Span = q50Max - q50Min;
+      anchor != null && Number.isFinite(anchor) ? -Math.abs(anchor) : null;
 
     const envVals = validData.flatMap((p) => [p.q05, p.q50, p.q95]);
     if (alignedAnchor != null) envVals.push(alignedAnchor);
     const envMin = Math.min(...envVals);
     const envMax = Math.max(...envVals);
     const envSpan = envMax - envMin;
+    const pad = Math.max(0.015, envSpan * 0.12);
 
-    // If envelope is within 3x of q50 movement, show full envelope; otherwise zoom to q50 deviation
-    const useEnv = q50Span === 0 ? envSpan <= 1.5 : envSpan <= Math.max(0.5, q50Span * 3.5);
-    const baseMin = useEnv ? envMin : q50Min;
-    const baseMax = useEnv ? envMax : q50Max;
-    const baseSpan = baseMax - baseMin;
-    const pad = Math.max(0.015, baseSpan * 0.2);
-
-    return { dayMin, dayMax, yMin: baseMin - pad, yMax: baseMax + pad };
+    return { dayMin, dayMax, yMin: envMin - pad, yMax: envMax + pad };
   }, [propDomain, validData, anchor]);
 
   // Coordinate mapping functions (linear in time)
@@ -167,7 +159,7 @@ export function ForecastChartCanvas({
     return padding.top + ((activeDomain.yMax - val) / spanY) * plotH;
   };
 
-  // 3. Dynamic Y-Axis Ticks (4 clean ticks, positive mbgl)
+  // 3. Dynamic Y-Axis Ticks (4 clean ticks, negative mbgl)
   const yTicks = useMemo(() => {
     const count = 4;
     const ticks: { y: number; label: string }[] = [];
@@ -178,7 +170,7 @@ export function ForecastChartCanvas({
       const y = padding.top + ratio * plotH;
       ticks.push({
         y,
-        label: Math.abs(val).toFixed(decimals),
+        label: (-Math.abs(val)).toFixed(decimals),
       });
     }
     return ticks;
@@ -244,12 +236,8 @@ export function ForecastChartCanvas({
       return { q50Path: "", envelopePath: "" };
     }
     const sorted = [...validData].sort((a, b) => a.day - b.day);
-    // Keep anchor sign consistent with trajectory (negative mbgl if trajectory is negative)
-    const rawFirst = sorted[0].q50;
-    let anchorVal = rawFirst;
-    if (anchor != null && Number.isFinite(anchor)) {
-      anchorVal = rawFirst < 0 && anchor > 0 ? -Math.abs(anchor) : anchor;
-    }
+    const anchorVal =
+      anchor != null && Number.isFinite(anchor) ? -Math.abs(anchor) : sorted[0].q50;
     const withStart =
       sorted[0].day > 0.2
         ? [{ day: 0, q05: anchorVal, q50: anchorVal, q95: anchorVal }, ...sorted]

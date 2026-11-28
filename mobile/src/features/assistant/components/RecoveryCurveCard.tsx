@@ -59,7 +59,7 @@ export function RecoveryCurveCard({
         .filter((_: any, i: number) => i % step === 0 || i === recent.length - 1)
         .map((p: any) => ({
           time: String(p.time),
-          value: Math.abs(Number(p.gwl)),
+          value: -Math.abs(Number(p.gwl)),
           kind: "hist" as const,
         }));
     }
@@ -74,7 +74,7 @@ export function RecoveryCurveCard({
       )
       .map((p: any) => ({
         time: String(p.time),
-        value: Math.abs(Number(p.q50 ?? p.gwl)),
+        value: -Math.abs(Number(p.q50 ?? p.gwl)),
         kind: "fc" as const,
       }))
       .filter((p: Pt) => Number.isFinite(p.value));
@@ -90,10 +90,15 @@ export function RecoveryCurveCard({
   if (allPts.length < 2) return null;
 
   const hasCurrent = facts.last != null && Number.isFinite(facts.last);
-  const currentDepth = hasCurrent ? Math.abs(facts.last) : null;
-  const delta = facts.forecast?.change_30d_pred ?? null;
+  const currentDepth = hasCurrent ? -Math.abs(facts.last) : null;
   const day30 =
     facts.forecast?.day30_pred ?? forecast?.trajectory_30d?.level ?? null;
+  const day30Signed =
+    day30 != null && Number.isFinite(day30) ? -Math.abs(day30) : null;
+  const delta =
+    day30Signed != null && currentDepth != null
+      ? day30Signed - currentDepth
+      : (facts.forecast?.change_30d_pred ?? null);
 
   const padL = 36;
   const padR = 10;
@@ -298,10 +303,10 @@ export function RecoveryCurveCard({
             </Text>
           </View>
         )}
-        {day30 != null && Number.isFinite(day30) && (
+        {day30Signed != null && (
           <View style={styles.pill}>
             <Text style={styles.pillText}>
-              Day 30: {Math.abs(day30).toFixed(2)} mbgl
+              Day 30: {day30Signed.toFixed(2)} mbgl
             </Text>
           </View>
         )}

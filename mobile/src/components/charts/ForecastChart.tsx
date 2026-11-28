@@ -2,11 +2,9 @@ import React, { useState, useMemo } from "react";
 import {
   View,
   Text,
-  TouchableOpacity,
   StyleSheet,
   Dimensions,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
 import { colors } from "@/constants/colors";
 import { spacing, radii, elevation } from "@/constants/spacing";
 import {
@@ -118,19 +116,9 @@ export function ForecastChart({
 
   return (
     <View style={styles.wrap}>
-      {/* ─── CARD HEADER ROW: Title & Expand Button ─────── */}
+      {/* ─── CARD HEADER ROW: Title ─────── */}
       <View style={styles.headerRow}>
         <Text style={styles.titleText}>30-Day Trajectory</Text>
-        <TouchableOpacity
-          style={styles.expandBtn}
-          onPress={() => setModalVisible(true)}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          activeOpacity={0.7}
-          accessibilityLabel="Expand chart full screen"
-        >
-          <Text style={styles.expandBtnText}>Expand</Text>
-          <Ionicons name="expand-outline" size={14} color={colors.textPrimary} />
-        </TouchableOpacity>
       </View>
 
       {/* ─── HORIZON CONFIDENCE PILLS ───────────────────── */}

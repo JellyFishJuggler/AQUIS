@@ -28,6 +28,15 @@ const { width: SCREEN_W } = Dimensions.get("window");
 const CHART_HORIZONTAL_PADDING = 16;
 const CHART_WIDTH = SCREEN_W - CHART_HORIZONTAL_PADDING * 2;
 const CHART_HEIGHT = 140;
+function formatDdmmyyyy(tsOrIso: number | string): string {
+  const d = typeof tsOrIso === "number" ? new Date(tsOrIso) : new Date(tsOrIso);
+  if (isNaN(d.getTime())) return "—";
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  return `${dd}-${mm}-${yyyy}`;
+}
+
 export default function DriversScreen() {
   const insets = useSafeAreaInsets();
   const { slug } = useLocalSearchParams<{ slug: string }>();
@@ -202,7 +211,7 @@ export default function DriversScreen() {
         <View style={s.refCard}>
           <Text style={s.refLabel}>PRIMARY REFERENCE CURVE</Text>
           <View style={s.refValueRow}>
-            <Text style={s.refValue}>{level.toFixed(2)}</Text>
+            <Text style={s.refValue}>{(-Math.abs(level)).toFixed(2)}</Text>
             <Text style={s.refUnit}>mbgl</Text>
             {hasForecast && change30d != null && (
               <View
@@ -246,7 +255,7 @@ export default function DriversScreen() {
           {!hasForecast && (
             <View style={s.forecastNote}>
               <Text style={s.forecastNoteText}>
-                30-day forecast not available for this station
+                30-day forecast unavailable — recent telemetry updates from the government monitoring server are not available for this station yet.
               </Text>
             </View>
           )}
@@ -318,17 +327,9 @@ export default function DriversScreen() {
           .map((driver) => {
             const points = series?.points ?? [];
             const paired = getPairedData(points, driver.key);
-
-            const corrLabel =
-              driver.corr != null
-                ? `r=${driver.corr >= 0 ? "+" : ""}${driver.corr.toFixed(3)}`
-                : null;
-            const pLabel =
-              driver.pValue != null
-                ? driver.pValue < 0.001
-                  ? "p<0.001"
-                  : `p=${driver.pValue.toFixed(3)}`
-                : null;
+            const firstTs = paired[0]?.ts ?? 0;
+            const lastTs = paired[paired.length - 1]?.ts ?? 0;
+            const midTs = firstTs && lastTs ? (firstTs + lastTs) / 2 : 0;
 
             return (
               <View key={driver.key} style={s.driverCard}>
@@ -375,52 +376,15 @@ export default function DriversScreen() {
 
                 <View style={s.chartXLabels}>
                   <Text style={s.chartXLabel}>
-                    {paired[0]?.time?.split("T")[0] ?? "Start"}
+                    {firstTs ? formatDdmmyyyy(firstTs) : "—"}
                   </Text>
                   <Text style={s.chartXLabel}>
-                    {paired[Math.floor(paired.length / 2)]?.time?.split("T")[0] ?? "Mid"}
+                    {midTs ? formatDdmmyyyy(midTs) : "—"}
                   </Text>
                   <Text style={s.chartXLabel}>
-                    {paired[paired.length - 1]?.time?.split("T")[0] ?? "Now"}
+                    {lastTs ? formatDdmmyyyy(lastTs) : "—"}
                   </Text>
                 </View>
-
-                <View style={s.zScoreNote}>
-                  <Text style={s.zScoreNoteText}>
-                    Z-score standardized: both series normalized to [mean=0,
-                    stddev=1] for visual comparison
-                  </Text>
-                </View>
-
-                {(corrLabel || pLabel || driver.n != null) && (
-                  <View style={s.corrRow}>
-                    {corrLabel && (
-                      <View style={s.corrBadge}>
-                        <Text style={s.corrBadgeText}>{corrLabel}</Text>
-                      </View>
-                    )}
-                    {pLabel && (
-                      <View style={s.corrBadge}>
-                        <Text style={s.corrBadgeText}>{pLabel}</Text>
-                      </View>
-                    )}
-                    {driver.n != null && (
-                      <View style={s.corrBadge}>
-                        <Text style={s.corrBadgeText}>n={driver.n}</Text>
-                      </View>
-                    )}
-                  </View>
-                )}
-
-                {!corrLabel && !pLabel && driver.n == null && (
-                  <View style={s.corrRow}>
-                    <View style={[s.corrBadge, s.corrBadgeMuted]}>
-                      <Text style={[s.corrBadgeText, s.corrBadgeTextMuted]}>
-                        Correlation: N/A (facts unavailable)
-                      </Text>
-                    </View>
-                  </View>
-                )}
               </View>
             );
           })}

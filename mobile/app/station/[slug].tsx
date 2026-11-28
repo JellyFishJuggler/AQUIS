@@ -131,17 +131,19 @@ export default function StationDetailScreen() {
   }
 
   const signedLevel = resolved.effectiveRawGwl ?? facts?.last ?? 0;
-  const level = Math.abs(signedLevel);
+  const level = -Math.abs(signedLevel);
   const anchorTime = resolved.effectiveLastDate ?? forecast?.anchor_time ?? "";
-  const change30d = resolved.forecastAvailable ? (resolved.change30d ?? 0) : 0;
-  const direction = resolved.directionLabel ?? "stable";
-  const isRising = direction === "rising";
-  const isDeclining = direction === "declining";
+  const signedDay30 =
+    resolved.day30Depth != null ? -Math.abs(resolved.day30Depth) : null;
+  const change30d =
+    signedDay30 != null ? signedDay30 - level : (resolved.change30d ?? 0);
+  const isRising = change30d >= 0;
+  const isDeclining = change30d < -0.01;
 
   const districtCtx = facts?.district_context;
   const districtMedianSigned = districtCtx?.median ?? facts?.district_median ?? 0;
-  const districtMedian = districtRank?.medianDepth ?? Math.abs(districtMedianSigned);
-  const diffFromMedian = level - districtMedian;
+  const districtMedian = -Math.abs(districtRank?.medianDepth ?? districtMedianSigned);
+  const diffFromMedian = Math.abs(level) - Math.abs(districtMedian);
   const isDeeperThanMedian = diffFromMedian > 0;
 
   return (
@@ -251,7 +253,8 @@ export default function StationDetailScreen() {
                       },
                     ]}
                   >
-                    {isRising ? "↑" : "↓"} {Math.abs(change30d).toFixed(2)}m
+                    {isRising ? "↑ +" : "↓ "}
+                    {change30d.toFixed(2)}m
                   </Text>
                 </View>
               ) : (
