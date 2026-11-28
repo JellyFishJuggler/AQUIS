@@ -29,12 +29,7 @@ function formatMonthDay(iso: string): string {
 }
 
 export function RealSeriesChart({ slug }: { slug: string | null }) {
-  const now = new Date();
-  const from = "2026-01-01";
-  const to = now.toISOString().split("T")[0];
   const { data: seriesData, loading } = useStationSeries(slug, {
-    from,
-    to,
     limit: 500,
   });
   const [containerWidth, setContainerWidth] = useState(0);

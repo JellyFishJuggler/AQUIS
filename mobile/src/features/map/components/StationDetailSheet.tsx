@@ -80,8 +80,8 @@ export default function StationDetailSheet({
     [fleetItem, station, forecast, recentSeries, datasetLast]
   );
 
-  // Wait cleanly while initial station verification runs
-  if (loading && recentSeries === null && !station && !fleetItem) {
+  // Wait cleanly while station telemetry & forecast verification runs
+  if (loading && (!station || !forecast)) {
     return (
       <View style={styles.sheetLoading}>
         <View style={styles.handle} />

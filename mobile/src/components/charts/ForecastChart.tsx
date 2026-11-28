@@ -56,26 +56,26 @@ export function ForecastChart({
     }
 
     if (trajectory && Array.isArray(trajectory) && trajectory.length > 0) {
-      return trajectory
-        .filter(
-          (p) =>
-            p &&
-            p.q05 != null &&
-            p.q50 != null &&
-            p.q95 != null &&
-            !isNaN(p.q05) &&
-            !isNaN(p.q50) &&
-            !isNaN(p.q95) &&
-            Math.abs(Number(p.q50)) <= 1000
-        )
-        .map((p, i) => ({
-          day: p.day != null ? Number(p.day) : i + 1,
-          q05: Number(p.q05),
-          q50: Number(p.q50),
-          q95: Number(p.q95),
-          time: p.time,
-          confidence_level: p.confidence_level,
-        }));
+      const validTraj = trajectory.filter(
+        (p) =>
+          p &&
+          p.q05 != null &&
+          p.q50 != null &&
+          p.q95 != null &&
+          !isNaN(p.q05) &&
+          !isNaN(p.q50) &&
+          !isNaN(p.q95) &&
+          Math.abs(Number(p.q50)) <= 1000
+      );
+      const total = Math.max(validTraj.length, 1);
+      return validTraj.map((p, i) => ({
+        day: p.day != null ? Number(p.day) : ((i + 1) / total) * 30,
+        q05: Number(p.q05),
+        q50: Number(p.q50),
+        q95: Number(p.q95),
+        time: p.time,
+        confidence_level: p.confidence_level,
+      }));
     }
 
     return [];

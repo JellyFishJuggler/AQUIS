@@ -1,39 +1,67 @@
 import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from "react-native";
 import { colors, typography } from "@/constants/colors";
 import { spacing, radii, elevation } from "@/constants/spacing";
 import { classifyDepthMbgl } from "@/features/map/utils/severity";
 import { formatIstTimestamp } from "@/utils/timezone";
 import type { AssistantResponse } from "@/types/assistant";
+import type { ResolvedStationState } from "@/features/map/utils/telemetry";
 
 export function StationContextCard({
   facts,
   forecast,
+  resolved,
+  loading = false,
   stationCode,
   onClear,
   onOpenDetail,
 }: {
-  facts: NonNullable<AssistantResponse["facts"]>;
+  facts: NonNullable<AssistantResponse["facts"]> | null;
   forecast: any;
+  resolved: ResolvedStationState;
+  loading?: boolean;
   stationCode: string;
   onClear: () => void;
   onOpenDetail?: () => void;
 }) {
-  const rawLast = facts.last;
+  if (loading && !facts) {
+    return (
+      <View style={styles.loadingCard}>
+        <ActivityIndicator size="small" color={colors.primary} />
+        <Text style={styles.loadingText}>
+          Fetching live telemetry & 30-day forecast...
+        </Text>
+      </View>
+    );
+  }
+
+  if (!facts) return null;
+
+  const rawLast = resolved.effectiveRawGwl ?? facts.last;
   const hasDepth = rawLast != null && Number.isFinite(rawLast);
   const depth = hasDepth ? Math.abs(rawLast) : null;
   const severity = classifyDepthMbgl(rawLast);
 
   const rawDay30 =
-    facts.forecast?.day30_pred ?? forecast?.trajectory_30d?.level ?? null;
+    resolved.day30Depth ??
+    forecast?.trajectory_30d?.level ??
+    (Number.isFinite(facts.forecast?.day30_pred) ? facts.forecast?.day30_pred : null);
   const day30Depth =
     rawDay30 != null && Number.isFinite(rawDay30) ? Math.abs(rawDay30) : null;
-  const bandHalf =
-    facts.forecast?.band_half ?? forecast?.endpoint_production?.band_half ?? null;
-  const direction = facts.forecast?.direction ?? "stable";
-  const isRising = direction === "expected rise" || direction === "rising";
+
+  const diff =
+    day30Depth != null && depth != null ? day30Depth - depth : null;
+  const isRising = diff != null ? diff > 0.01 : resolved.directionLabel === "rising";
   const isDeclining =
-    direction === "expected decline" || direction === "declining";
+    diff != null ? diff < -0.01 : resolved.directionLabel === "declining";
+
+  const outlookText = loading
+    ? "Updating..."
+    : isRising
+    ? "Expected Rising"
+    : isDeclining
+    ? "Expected Decline"
+    : "Stable";
 
   return (
     <View style={styles.contextCard}>
@@ -87,7 +115,9 @@ export function StationContextCard({
           </Text>
           <Text style={styles.contextSubtitle} numberOfLines={1}>
             {facts.district ?? ""}
-            {facts.last_date ? ` • Sync ${formatIstTimestamp(facts.last_date)}` : ""}
+            {resolved.effectiveLastDate || facts.last_date
+              ? ` • Sync ${formatIstTimestamp(resolved.effectiveLastDate ?? facts.last_date)}`
+              : ""}
           </Text>
         </View>
       </View>
@@ -96,7 +126,11 @@ export function StationContextCard({
         <View style={styles.contextStat}>
           <Text style={styles.contextStatLabel}>Observed</Text>
           <Text style={styles.contextStatValue}>
-            {depth != null ? `${depth.toFixed(2)} mbgl` : "No data"}
+            {loading && depth == null
+              ? "..."
+              : depth != null
+              ? `${depth.toFixed(2)} mbgl`
+              : "No data"}
           </Text>
         </View>
         <View style={styles.contextStatDivider} />
@@ -114,20 +148,30 @@ export function StationContextCard({
               },
             ]}
           >
-            {day30Depth != null ? `${day30Depth.toFixed(2)} mbgl` : "N/A"}
+            {loading && day30Depth == null
+              ? "..."
+              : day30Depth != null
+              ? `${day30Depth.toFixed(2)} mbgl`
+              : "N/A"}
           </Text>
         </View>
         <View style={styles.contextStatDivider} />
         <View style={styles.contextStat}>
-          <Text style={styles.contextStatLabel}>90% Band</Text>
-          <Text style={styles.contextStatValue}>
-            {bandHalf != null && Number.isFinite(bandHalf)
-              ? `±${bandHalf.toFixed(2)}m`
-              : isRising
-              ? "↗ Rising"
-              : isDeclining
-              ? "↘ Falling"
-              : "→ Stable"}
+          <Text style={styles.contextStatLabel}>Outlook</Text>
+          <Text
+            style={[
+              styles.contextStatValue,
+              {
+                fontSize: 12,
+                color: isRising
+                  ? colors.positiveDeep
+                  : isDeclining
+                  ? colors.negativeDeep
+                  : colors.textSecondary,
+              },
+            ]}
+          >
+            {outlookText}
           </Text>
         </View>
       </View>
@@ -136,6 +180,24 @@ export function StationContextCard({
 }
 
 const styles = StyleSheet.create({
+  loadingCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.xs,
+    borderRadius: 20,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...elevation.low,
+  },
+  loadingText: {
+    ...typography.caption,
+    color: colors.textMuted,
+  },
   contextCard: {
     backgroundColor: colors.surface,
     marginHorizontal: spacing.md,
