@@ -118,27 +118,9 @@ export function ForecastChart({
 
   return (
     <View style={styles.wrap}>
-      {/* ─── CARD HEADER ROW: Tier Badges & Expand Icon Button ─────── */}
-      <View style={styles.topControlRow}>
-        <View style={styles.tierRow}>
-          <View style={[styles.tierBadge, { backgroundColor: colors.positiveBg }]}>
-            <Text style={[styles.tierText, { color: colors.positiveText }]}>
-              D1-{highEnd}: High Conf
-            </Text>
-          </View>
-          <View style={[styles.tierBadge, { backgroundColor: colors.warningBg }]}>
-            <Text style={[styles.tierText, { color: colors.warningText }]}>
-              D{highEnd + 1}-{directionalEnd}: Directional
-            </Text>
-          </View>
-          <View style={[styles.tierBadge, { backgroundColor: colors.negativeBg }]}>
-            <Text style={[styles.tierText, { color: colors.negativeText }]}>
-              D{directionalEnd + 1}-30: Wide
-            </Text>
-          </View>
-        </View>
-
-        {/* Expand Icon Button */}
+      {/* ─── CARD HEADER ROW: Title & Expand Button ─────── */}
+      <View style={styles.headerRow}>
+        <Text style={styles.titleText}>30-Day Trajectory</Text>
         <TouchableOpacity
           style={styles.expandBtn}
           onPress={() => setModalVisible(true)}
@@ -146,9 +128,24 @@ export function ForecastChart({
           activeOpacity={0.7}
           accessibilityLabel="Expand chart full screen"
         >
-          <Ionicons name="expand-outline" size={15} color={colors.primary} />
           <Text style={styles.expandBtnText}>Expand</Text>
+          <Ionicons name="expand-outline" size={14} color={colors.textPrimary} />
         </TouchableOpacity>
+      </View>
+
+      {/* ─── HORIZON CONFIDENCE PILLS ───────────────────── */}
+      <View style={styles.tierRow}>
+        <View style={styles.tierBadgeActive}>
+          <Text style={styles.tierTextActive}>D1-{highEnd} High</Text>
+        </View>
+        <View style={styles.tierBadge}>
+          <Text style={styles.tierText}>
+            D{highEnd + 1}-{directionalEnd} Directional
+          </Text>
+        </View>
+        <View style={styles.tierBadge}>
+          <Text style={styles.tierText}>D{directionalEnd + 1}-30 Wide</Text>
+        </View>
       </View>
 
       {/* ─── INLINE CHART CANVAS ───────────────────────────────────── */}
@@ -190,46 +187,67 @@ export default ForecastChart;
 
 const styles = StyleSheet.create({
   wrap: {
-    marginTop: spacing.sm,
+    marginTop: 0,
   },
-  topControlRow: {
+  headerRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     marginBottom: spacing.sm,
-    gap: spacing.xs,
+  },
+  titleText: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: colors.textPrimary,
   },
   tierRow: {
     flexDirection: "row",
     gap: spacing.xs,
     flexWrap: "wrap",
-    flex: 1,
+    marginBottom: spacing.md,
+  },
+  tierBadgeActive: {
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryMuted,
+  },
+  tierTextActive: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: colors.primaryDeep,
   },
   tierBadge: {
-    borderRadius: radii.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xxs,
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   tierText: {
-    fontSize: 10,
-    fontWeight: "bold",
+    fontSize: 11,
+    fontWeight: "600",
+    color: colors.textSecondary,
   },
   expandBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: radii.sm,
-    backgroundColor: colors.surfaceContainerLow,
+    gap: 4,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs + 1,
+    borderRadius: radii.full,
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     ...elevation.low,
   },
   expandBtnText: {
-    fontSize: 10.5,
+    fontSize: 12,
     fontWeight: "600",
-    color: colors.primary,
+    color: colors.textPrimary,
   },
   chartContainer: {
     height: 200,
