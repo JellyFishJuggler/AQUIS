@@ -88,12 +88,12 @@ export function SpatialDispersionCard({
 
 const styles = StyleSheet.create({
   vizCard: {
-    backgroundColor: colors.glassSurfaceSubtle,
+    backgroundColor: colors.surfaceContainerLow,
     borderRadius: 16,
     padding: spacing.md,
     marginTop: spacing.xs,
     borderWidth: 1,
-    borderColor: colors.glassBorderSubtle,
+    borderColor: colors.border,
   },
   vizCardHeader: {
     flexDirection: "row",
@@ -135,12 +135,12 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   pill: {
-    backgroundColor: colors.glassTintBlue,
+    backgroundColor: colors.primaryLight,
     borderRadius: radii.full,
     paddingHorizontal: spacing.sm,
     paddingVertical: 3,
     borderWidth: 1,
-    borderColor: colors.glassBorderSubtle,
+    borderColor: colors.border,
   },
   pillText: {
     fontSize: 10,

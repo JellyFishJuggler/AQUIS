@@ -10,18 +10,22 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { useRouter } from "expo-router";
-import { useStations } from "@/hooks";
+import { Ionicons } from "@expo/vector-icons";
+import { useStations, useFleetForecasts } from "@/hooks";
 import { getStoredUserName } from "@/utils/onboarding";
 import { colors, typography } from "@/constants/colors";
 import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { classifyDepthMbgl } from "@/features/map/utils/severity";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { StationListItem } from "@/types/station";
+import type { FleetForecastItem } from "@/types/api";
 
 export default function WatchlistScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { data: stations, loading, error, refetch } = useStations();
+  const { data: fleetData } = useFleetForecasts(2000);
   const [refreshing, setRefreshing] = useState(false);
   const [sortMode, setSortMode] = useState<"latest" | "name" | "district">("latest");
   const [selectedDistrict, setSelectedDistrict] = useState<string | null>(null);
@@ -32,6 +36,14 @@ export default function WatchlistScreen() {
       if (n) setUserName(n);
     });
   }, []);
+
+  const fleetMap = useMemo(() => {
+    const m = new Map<string, FleetForecastItem>();
+    for (const item of fleetData?.forecasts ?? []) {
+      if (item.slug) m.set(item.slug, item);
+    }
+    return m;
+  }, [fleetData]);
 
   const onRefresh = React.useCallback(() => {
     setRefreshing(true);
@@ -60,13 +72,14 @@ export default function WatchlistScreen() {
   }, [stations, sortMode, selectedDistrict]);
 
   const stationCount = filtered.length;
-  const initials = userName
-    .split(" ")
-    .filter(Boolean)
-    .map((w) => w[0])
-    .join("")
-    .toUpperCase()
-    .slice(0, 2) || "A";
+  const initials =
+    userName
+      .split(" ")
+      .filter(Boolean)
+      .map((w) => w[0])
+      .join("")
+      .toUpperCase()
+      .slice(0, 2) || "A";
 
   if (loading && stationCount === 0) {
     return (
@@ -102,37 +115,81 @@ export default function WatchlistScreen() {
     );
   }
 
-  const renderStationItem = ({ item }: { item: StationListItem }) => (
-    <TouchableOpacity
-      style={styles.stationCard}
-      activeOpacity={0.7}
-      onPress={() => item.slug && router.push(`/station/${item.slug}`)}
-    >
-      <View style={styles.stationHeader}>
-        <View style={styles.stationInfo}>
-          <Text style={styles.stationName} numberOfLines={1} ellipsizeMode="tail">
-            {item.station}
-          </Text>
-          <Text style={styles.stationSlug} numberOfLines={1} ellipsizeMode="tail">
-            {item.slug ?? "—"}
-          </Text>
+  const renderStationItem = ({ item }: { item: StationListItem }) => {
+    const fleet = item.slug ? fleetMap.get(item.slug) : undefined;
+    const rawLevel = fleet?.anchor ?? null;
+    const severity = classifyDepthMbgl(rawLevel);
+    const depth = rawLevel != null && Number.isFinite(rawLevel) ? Math.abs(rawLevel) : null;
+    const change30d = fleet?.change_30d_m ?? null;
+    const isRising = change30d != null && change30d >= 0;
+
+    return (
+      <TouchableOpacity
+        style={styles.stationCard}
+        activeOpacity={0.7}
+        onPress={() => item.slug && router.push(`/station/${item.slug}`)}
+      >
+        <View style={styles.stationHeader}>
+          <View style={styles.stationInfo}>
+            <Text style={styles.stationName}>{item.station}</Text>
+            <Text style={styles.stationDistrict}>
+              {item.district}
+              {item.slug ? ` • ${item.slug.split("-").pop()?.toUpperCase()}` : ""}
+            </Text>
+          </View>
+          <View
+            style={[
+              styles.severityBadge,
+              {
+                backgroundColor: severity.bgColor,
+                borderColor: severity.borderColor,
+              },
+            ]}
+          >
+            <View style={[styles.severityDot, { backgroundColor: severity.color }]} />
+            <Text style={[styles.severityText, { color: severity.textColor }]}>
+              {severity.shortLabel}
+            </Text>
+          </View>
         </View>
-        <View style={styles.stationBadge}>
-          <Text style={styles.stationBadgeText} numberOfLines={1}>
-            {item.district}
-          </Text>
+
+        <View style={styles.stationFooter}>
+          <View style={styles.metricsGroup}>
+            <View style={styles.metricPill}>
+              <Text style={styles.metricLabel}>Depth</Text>
+              <Text style={styles.metricValue}>
+                {depth != null ? `${depth.toFixed(2)} mbgl` : "No data"}
+              </Text>
+            </View>
+            {change30d != null && Number.isFinite(change30d) && (
+              <View
+                style={[
+                  styles.trendPill,
+                  {
+                    backgroundColor: isRising ? colors.positiveBg : colors.negativeBg,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.trendText,
+                    { color: isRising ? colors.positiveText : colors.negativeText },
+                  ]}
+                >
+                  {change30d >= 0 ? "+" : ""}
+                  {change30d.toFixed(2)}m 30D
+                </Text>
+              </View>
+            )}
+          </View>
+
+          <View style={styles.exploreBtn}>
+            <Text style={styles.exploreBtnText}>Telemetry →</Text>
+          </View>
         </View>
-      </View>
-      <View style={styles.stationFooter}>
-        <TouchableOpacity
-          style={styles.exploreBtn}
-          onPress={() => item.slug && router.push(`/station/${item.slug}`)}
-        >
-          <Text style={styles.exploreBtnText}>Explore →</Text>
-        </TouchableOpacity>
-      </View>
-    </TouchableOpacity>
-  );
+      </TouchableOpacity>
+    );
+  };
 
   const listHeader = (
     <View style={{ paddingTop: insets.top + spacing.xs }}>
@@ -152,9 +209,9 @@ export default function WatchlistScreen() {
           activeOpacity={0.7}
           onPress={() => router.push("/station-search")}
         >
-          <Text style={styles.searchIcon}>🔍</Text>
+          <Ionicons name="search" size={16} color={colors.textMuted} />
           <Text style={styles.searchPlaceholder}>
-            Search stations, districts, or slugs...
+            Search stations, districts, or codes...
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -170,7 +227,7 @@ export default function WatchlistScreen() {
           }
         >
           <Text style={styles.sortBtnText}>
-            {sortMode === "latest" ? "↕" : sortMode === "name" ? "A-Z" : "D"}
+            {sortMode === "latest" ? "↕" : sortMode === "name" ? "A-Z" : "Dist"}
           </Text>
         </TouchableOpacity>
       </View>
@@ -279,9 +336,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
     borderRadius: 20,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.medium,
   },
   headerLeft: { gap: 2 },
@@ -306,37 +363,37 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 16,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm + 1,
+    paddingVertical: spacing.sm + 2,
     gap: spacing.sm,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
   },
-  searchIcon: { fontSize: 14 },
   searchPlaceholder: { ...typography.body, color: colors.textMuted, flex: 1 },
   sortBtn: {
-    width: 44,
+    minWidth: 44,
     height: 44,
+    paddingHorizontal: spacing.sm,
     borderRadius: 16,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
   },
-  sortBtnText: { ...typography.labelMd, color: colors.textSecondary },
+  sortBtnText: { ...typography.labelSm, color: colors.textSecondary, fontWeight: "700" },
   chipRow: { paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.sm },
   districtChip: {
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 1,
+    paddingVertical: spacing.xs + 2,
     borderRadius: radii.full,
-    backgroundColor: colors.glassSurface,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
   },
   districtChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   districtChipText: { ...typography.labelSm, color: colors.textSecondary },
@@ -345,45 +402,75 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.md,
     marginBottom: spacing.sm,
     backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
+    borderRadius: 18,
+    padding: spacing.md + 2,
     borderWidth: 1,
     borderColor: colors.border,
+    gap: spacing.sm,
+    ...elevation.low,
   },
   stationHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
-    marginBottom: spacing.sm,
+    gap: spacing.sm,
   },
-  stationInfo: { flex: 1, gap: spacing.xxs },
+  stationInfo: { flex: 1, gap: 2 },
   stationName: { ...typography.titleMd, color: colors.textPrimary },
-  stationSlug: { ...typography.codeMono, color: colors.textMuted, fontSize: 11 },
-  stationBadge: {
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radii.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xxs,
+  stationDistrict: { ...typography.caption, color: colors.textMuted },
+  severityBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 3,
+    borderWidth: 1,
   },
-  stationBadgeText: {
-    ...typography.labelSm,
-    color: colors.textSecondary,
+  severityDot: { width: 7, height: 7, borderRadius: 3.5 },
+  severityText: {
     fontSize: 10,
+    fontWeight: "700",
   },
   stationFooter: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: spacing.sm,
   },
+  metricsGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    flexWrap: "wrap",
+    flex: 1,
+  },
+  metricPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: colors.surfaceContainerLow,
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  metricLabel: { fontSize: 10, color: colors.textMuted, fontWeight: "600" },
+  metricValue: { fontSize: 11, color: colors.textPrimary, fontWeight: "700" },
+  trendPill: {
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  trendText: { fontSize: 10, fontWeight: "700" },
   exploreBtn: {
     backgroundColor: colors.primaryLight,
-    borderRadius: radii.sm,
+    borderRadius: radii.full,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
+    paddingVertical: spacing.xs + 2,
   },
   exploreBtnText: {
     ...typography.labelSm,
     color: colors.primaryDeep,
-    fontWeight: "600",
+    fontWeight: "700",
   },
 });

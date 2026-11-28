@@ -24,6 +24,7 @@ import {
   confLevelLabel,
 } from "../utils/forecastHelpers";
 import { formatIstTimestamp } from "@/utils/timezone";
+import { classifyDepthMbgl } from "@/features/map/utils/severity";
 
 interface StationForecastViewProps {
   selectedSlug: string;
@@ -33,8 +34,6 @@ interface StationForecastViewProps {
   forecast: ForecastResponse | null;
   fcLoading: boolean;
   forecastError: HookError | null;
-  stationCounts: { safe: number; caution: number };
-  zone: string;
   onBack: () => void;
 }
 
@@ -46,8 +45,6 @@ export function StationForecastView({
   forecast,
   fcLoading,
   forecastError,
-  stationCounts,
-  zone,
   onBack,
 }: StationForecastViewProps) {
   const insets = useSafeAreaInsets();
@@ -60,16 +57,20 @@ export function StationForecastView({
 
   const level = facts?.last ?? 0;
   const forecastAny = forecast as any;
-  const anchorGwl = forecastAny?.anchor_gwl ?? level;
+  const anchorGwl = Math.abs(forecastAny?.anchor_gwl ?? level);
   const anchorTime = forecastAny?.anchor_time ?? facts?.last_date ?? "";
-  const day30Pred =
+  const rawDay30Pred =
     forecast?.trajectory_30d?.level ?? facts?.forecast?.day30_pred ?? null;
+  const day30Pred =
+    rawDay30Pred != null && Number.isFinite(rawDay30Pred)
+      ? Math.abs(rawDay30Pred)
+      : null;
   const change30d = facts?.forecast?.change_30d_pred ?? 0;
   const direction = facts?.forecast?.direction ?? "stable";
   const isRising = direction === "expected rise" || direction === "rising";
   const bandHalf = facts?.forecast?.band_half ?? 0;
-  const q05 = facts?.forecast?.q05_level ?? level - bandHalf;
-  const q95 = facts?.forecast?.q95_level ?? level + bandHalf;
+  const q05 = Math.abs(facts?.forecast?.q05_level ?? anchorGwl - bandHalf);
+  const q95 = Math.abs(facts?.forecast?.q95_level ?? anchorGwl + bandHalf);
   const trajectory = forecastAny?.trajectory ?? [];
   const confLevel = confLevelLabel(forecastAny);
   const confColor = CONFIDENCE_COLORS[confLevel] ?? colors.textMuted;
@@ -80,8 +81,7 @@ export function StationForecastView({
     .slice()
     .sort((a: any, b: any) => Math.abs(b.corr) - Math.abs(a.corr))
     .slice(0, 5);
-  const category =
-    zone === "safe" ? "stable" : zone === "unknown" ? "unreliable" : zone;
+  const severity = classifyDepthMbgl(rawDay30Pred ?? facts?.last);
 
   return (
     <View style={styles.screen}>
@@ -109,10 +109,10 @@ export function StationForecastView({
               Last Sync: {formatIstTimestamp(facts?.last_date ?? "")}
             </Text>
           </View>
-          <Text style={styles.stationName} numberOfLines={1} ellipsizeMode="tail">
+          <Text style={styles.stationName}>
             {facts?.station ?? station?.station ?? "Station"}
           </Text>
-          <Text style={styles.stationDistrict} numberOfLines={1} ellipsizeMode="tail">
+          <Text style={styles.stationDistrict}>
             {facts?.district ?? station?.district ?? ""}
           </Text>
         </View>
@@ -127,31 +127,6 @@ export function StationForecastView({
           </TouchableOpacity>
           <View style={[styles.tabBtn, styles.tabBtnActive]}>
             <Text style={[styles.tabBtnText, styles.tabBtnTextActive]}>30D Forecast</Text>
-          </View>
-        </View>
-
-        <View style={styles.chipsRow}>
-          <View style={[styles.chip, { backgroundColor: colors.positiveBg }]}>
-            <View style={[styles.chipDot, { backgroundColor: colors.positive }]} />
-            <Text style={[styles.chipText, { color: colors.positiveText }]}>
-              Safe / Nominal
-            </Text>
-            <View style={[styles.chipCount, { backgroundColor: colors.positiveBorder }]}>
-              <Text style={[styles.chipCountText, { color: colors.positiveText }]}>
-                {stationCounts.safe}
-              </Text>
-            </View>
-          </View>
-          <View style={[styles.chip, { backgroundColor: colors.negativeBg }]}>
-            <View style={[styles.chipDot, { backgroundColor: colors.negative }]} />
-            <Text style={[styles.chipText, { color: colors.negativeText }]}>
-              Caution / Depleting
-            </Text>
-            <View style={[styles.chipCount, { backgroundColor: colors.negativeBorder }]}>
-              <Text style={[styles.chipCountText, { color: colors.negativeText }]}>
-                {stationCounts.caution}
-              </Text>
-            </View>
           </View>
         </View>
 
@@ -175,10 +150,14 @@ export function StationForecastView({
             <View style={styles.heroCard}>
               <View style={styles.heroTop}>
                 <View>
-                  <Text style={styles.heroLabel}>PROJECTED AQUIFER LEVEL</Text>
+                  <Text style={styles.heroLabel}>PREDICTED 30-DAY WATER LEVEL</Text>
                   <View style={styles.heroValueRow}>
-                    <Text style={styles.heroValue}>{level.toFixed(2)}</Text>
-                    <Text style={styles.heroUnit}> mbgl</Text>
+                    <Text style={styles.heroValue}>
+                      {day30Pred != null ? day30Pred.toFixed(2) : "N/A"}
+                    </Text>
+                    {day30Pred != null && (
+                      <Text style={styles.heroUnit}> mbgl</Text>
+                    )}
                   </View>
                 </View>
                 <View style={[styles.confBadge, { backgroundColor: confColor + "20" }]}>
@@ -208,7 +187,7 @@ export function StationForecastView({
               )}
 
               <View style={styles.anchorRow}>
-                <Text style={styles.anchorLabel}>Anchor GWL:</Text>
+                <Text style={styles.anchorLabel}>Current Observed (Anchor):</Text>
                 <Text style={styles.anchorValue}> {anchorGwl.toFixed(2)} mbgl</Text>
                 <Text style={styles.anchorTime}> {formatIstTimestamp(anchorTime)}</Text>
               </View>
@@ -225,8 +204,10 @@ export function StationForecastView({
                   </Text>
                 </View>
                 <View style={styles.detailCol}>
-                  <Text style={styles.detailLabel}>Water Scarcity</Text>
-                  <Text style={styles.detailValue}>{category}</Text>
+                  <Text style={styles.detailLabel}>Depth Severity</Text>
+                  <Text style={[styles.detailValue, { color: severity.textColor }]}>
+                    {severity.label} ({severity.rangeLabel})
+                  </Text>
                 </View>
               </View>
             </View>
@@ -349,9 +330,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm + 2,
     borderRadius: 20,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     gap: spacing.sm,
     ...elevation.medium,
   },
@@ -359,11 +340,11 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: colors.glassTintBlue,
+    backgroundColor: colors.primaryLight,
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: colors.glassBorderSubtle,
+    borderColor: colors.border,
   },
   backArrow: { fontSize: 18, color: colors.textPrimary },
   topTitle: {
@@ -376,12 +357,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     marginHorizontal: spacing.lg,
     marginBottom: spacing.md,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: spacing.xs,
     gap: spacing.xs,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
   },
   tabBtn: {
@@ -451,11 +432,11 @@ const styles = StyleSheet.create({
   headerSection: {
     marginHorizontal: spacing.lg,
     marginBottom: spacing.md,
-    backgroundColor: colors.glassSurfaceSubtle,
+    backgroundColor: colors.surfaceContainerLow,
     borderRadius: 20,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
   },
   sectionHeader: {
@@ -484,12 +465,12 @@ const styles = StyleSheet.create({
   stationDistrict: { fontSize: 14, color: colors.textSecondary, marginTop: 2 },
   heroCard: {
     marginHorizontal: spacing.lg,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: spacing.lg,
     marginBottom: spacing.md,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.medium,
   },
   heroTop: {
@@ -529,10 +510,10 @@ const styles = StyleSheet.create({
   anchorRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.glassSurfaceSubtle,
+    backgroundColor: colors.surfaceContainerLow,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: colors.glassBorderSubtle,
+    borderColor: colors.border,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     marginBottom: spacing.sm,
@@ -553,10 +534,10 @@ const styles = StyleSheet.create({
   detailValue: { fontSize: 13, fontWeight: "600", color: colors.textPrimary },
   chartCard: {
     marginHorizontal: spacing.lg,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     padding: spacing.lg,
     marginBottom: spacing.md,
     ...elevation.medium,
@@ -575,10 +556,10 @@ const styles = StyleSheet.create({
   legendText: { fontSize: 10, color: colors.textMuted },
   day30Card: {
     marginHorizontal: spacing.lg,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     padding: spacing.lg,
     marginBottom: spacing.md,
     ...elevation.low,
@@ -589,10 +570,10 @@ const styles = StyleSheet.create({
   day30Envelope: { fontSize: 12, color: colors.textSecondary },
   driversCard: {
     marginHorizontal: spacing.lg,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     padding: spacing.lg,
     marginBottom: spacing.md,
     ...elevation.medium,
@@ -633,7 +614,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginTop: spacing.sm,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
   },
   moreBtnText: { fontSize: 14, fontWeight: "bold", color: colors.onPrimary },

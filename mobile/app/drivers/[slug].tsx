@@ -191,7 +191,7 @@ export default function DriversScreen() {
               <Text style={s.liveBadgeText}>Live Sync</Text>
             </View>
           </View>
-          <Text style={s.stationName} numberOfLines={1} ellipsizeMode="tail">
+          <Text style={s.stationName}>
             {facts?.station ?? station?.station ?? "Station"}
           </Text>
           <Text style={s.stationDistrict} numberOfLines={1} ellipsizeMode="tail">
@@ -483,9 +483,9 @@ const s = StyleSheet.create({
     gap: spacing.md,
     marginHorizontal: spacing.md,
     borderRadius: 20,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.medium,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm + 2,
@@ -494,11 +494,11 @@ const s = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: colors.glassTintBlue,
+    backgroundColor: colors.primaryLight,
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: colors.glassBorderSubtle,
+    borderColor: colors.border,
   },
   backArrow: { fontSize: 18, color: colors.textPrimary },
   topTitle: { ...typography.headlineSm, color: colors.textPrimary },
@@ -532,11 +532,11 @@ const s = StyleSheet.create({
   headerSection: {
     marginHorizontal: spacing.lg,
     marginBottom: spacing.md,
-    backgroundColor: colors.glassSurfaceSubtle,
+    backgroundColor: colors.surfaceContainerLow,
     borderRadius: 20,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
   },
   headerEyebrow: {
@@ -579,13 +579,13 @@ const s = StyleSheet.create({
   },
 
   refCard: {
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     marginHorizontal: spacing.lg,
     borderRadius: 20,
     padding: spacing.lg,
     marginBottom: spacing.md,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.medium,
   },
   refLabel: {
@@ -673,13 +673,13 @@ const s = StyleSheet.create({
   filterChipTextActive: { color: colors.onPrimary },
 
   driverCard: {
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     marginHorizontal: spacing.lg,
     borderRadius: 20,
     padding: spacing.lg,
     marginBottom: spacing.md,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.medium,
   },
   driverCardHeader: {
@@ -790,13 +790,13 @@ const s = StyleSheet.create({
   },
 
   insufficientCard: {
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     marginHorizontal: spacing.lg,
     borderRadius: 20,
     padding: spacing.lg,
     marginBottom: spacing.md,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
   },
   insufficientHeader: {

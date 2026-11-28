@@ -211,7 +211,7 @@ export default function StationDetailScreen() {
                 : `LIVE TELEMETRY · ${resolved.severity.label.toUpperCase()} (${resolved.severity.rangeLabel})`}
             </Text>
           </View>
-          <Text style={styles.stationName} numberOfLines={1} ellipsizeMode="tail">
+          <Text style={styles.stationName}>
             {facts?.station ?? "Station"}
           </Text>
           <Text style={styles.stationDistrict} numberOfLines={1} ellipsizeMode="tail">
@@ -483,20 +483,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm + 2,
     borderRadius: 20,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.medium,
   },
   backBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: colors.glassTintBlue,
+    backgroundColor: colors.primaryLight,
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: colors.glassBorderSubtle,
+    borderColor: colors.border,
   },
   backArrow: {
     fontSize: 16,
@@ -511,11 +511,11 @@ const styles = StyleSheet.create({
 
   headerSection: {
     gap: spacing.xxs,
-    backgroundColor: colors.glassSurfaceSubtle,
+    backgroundColor: colors.surfaceContainerLow,
     borderRadius: 20,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
   },
   headerEyebrow: {
@@ -541,12 +541,12 @@ const styles = StyleSheet.create({
 
   tabsRow: {
     flexDirection: "row",
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: spacing.xs,
     gap: spacing.xs,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
   },
   tabBtn: {
@@ -560,11 +560,11 @@ const styles = StyleSheet.create({
   tabBtnTextActive: { color: colors.onPrimary, fontWeight: "700" },
 
   projectedCard: {
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: spacing.lg,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.medium,
   },
   projectedLabel: {
@@ -595,10 +595,10 @@ const styles = StyleSheet.create({
   anchorRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.glassSurfaceSubtle,
+    backgroundColor: colors.surfaceContainerLow,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: colors.glassBorderSubtle,
+    borderColor: colors.border,
     padding: spacing.md,
     gap: spacing.sm,
     marginBottom: spacing.md,
@@ -633,7 +633,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.lg,
     alignItems: "center",
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.medium,
   },
   driverBtnText: {
@@ -643,11 +643,11 @@ const styles = StyleSheet.create({
   },
 
   benchmarkCard: {
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: spacing.lg,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     gap: spacing.md,
     ...elevation.medium,
   },

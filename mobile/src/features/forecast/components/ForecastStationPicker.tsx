@@ -9,28 +9,33 @@ import {
   StatusBar,
   FlatList,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, typography } from "@/constants/colors";
 import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
+import { classifyDepthMbgl } from "@/features/map/utils/severity";
 import type { StationListItem } from "@/types/station";
+import type { FleetForecastItem } from "@/types/api";
 
 interface ForecastStationPickerProps {
   stations: StationListItem[];
+  districts: string[];
+  selectedDistrict: string | null;
+  onDistrictPress: (d: string) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
-  activeFilter: "all" | "safe" | "caution";
-  onFilterChange: (f: "all" | "safe" | "caution") => void;
-  stationCounts: { safe: number; caution: number };
+  fleetMap: Map<string, FleetForecastItem>;
   onSelectStation: (slug: string) => void;
 }
 
 export function ForecastStationPicker({
   stations,
+  districts,
+  selectedDistrict,
+  onDistrictPress,
   searchQuery,
   onSearchChange,
-  activeFilter,
-  onFilterChange,
-  stationCounts,
+  fleetMap,
   onSelectStation,
 }: ForecastStationPickerProps) {
   const insets = useSafeAreaInsets();
@@ -43,21 +48,31 @@ export function ForecastStationPicker({
         <View style={styles.topBar}>
           <View style={styles.headerSection}>
             <Text style={styles.topTitle}>30-Day Forecast</Text>
-            <Text style={styles.headerSubtitle}>Select a station to view forecast</Text>
+            <Text style={styles.headerSubtitle}>
+              {stations.length} stations • Select one for 30-day aquifer outlook
+            </Text>
           </View>
         </View>
       </View>
 
       <View style={styles.searchRow}>
         <View style={styles.searchBar}>
-          <Text style={styles.searchIcon}>🔍</Text>
+          <Ionicons name="search" size={16} color={colors.textMuted} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Search stations, districts..."
+            placeholder="Search stations, districts, or codes..."
             placeholderTextColor={colors.textMuted}
             value={searchQuery}
             onChangeText={onSearchChange}
           />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity
+              onPress={() => onSearchChange("")}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -67,62 +82,121 @@ export function ForecastStationPicker({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chipsScroll}
         >
-          <TouchableOpacity
-            style={[styles.chip, activeFilter === "all" && styles.chipActive]}
-            onPress={() => onFilterChange("all")}
-          >
-            <Text style={[styles.chipText, activeFilter === "all" && styles.chipTextActive]}>
-              All ({stationCounts.safe + stationCounts.caution})
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.chip, activeFilter === "safe" && styles.chipActiveSafe]}
-            onPress={() => onFilterChange("safe")}
-          >
-            <View style={[styles.chipDot, { backgroundColor: colors.positive }]} />
-            <Text style={styles.chipText}>Safe</Text>
-            <View style={[styles.chipCount, { backgroundColor: colors.chipBg }]}>
-              <Text style={styles.chipCountText}>{stationCounts.safe}</Text>
-            </View>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.chip, activeFilter === "caution" && styles.chipActiveCaution]}
-            onPress={() => onFilterChange("caution")}
-          >
-            <View style={[styles.chipDot, { backgroundColor: colors.negative }]} />
-            <Text style={styles.chipText}>Caution</Text>
-            <View style={[styles.chipCount, { backgroundColor: colors.chipBg }]}>
-              <Text style={styles.chipCountText}>{stationCounts.caution}</Text>
-            </View>
-          </TouchableOpacity>
+          {districts.map((d) => (
+            <TouchableOpacity
+              key={d}
+              style={[
+                styles.chip,
+                selectedDistrict === d && styles.chipActive,
+              ]}
+              onPress={() => onDistrictPress(d)}
+            >
+              <Text
+                style={[
+                  styles.chipText,
+                  selectedDistrict === d && styles.chipTextActive,
+                ]}
+              >
+                {d}
+              </Text>
+            </TouchableOpacity>
+          ))}
         </ScrollView>
       </View>
 
       <FlatList
         data={stations}
         keyExtractor={(item) => item.slug ?? `${item.district}-${item.station}`}
-        renderItem={({ item: s }) => (
-          <TouchableOpacity
-            style={styles.stationCard}
-            activeOpacity={0.7}
-            onPress={() => s.slug && onSelectStation(s.slug)}
-          >
-            <View style={styles.stationCardLeft}>
-              <Text style={styles.stationCardName} numberOfLines={1} ellipsizeMode="tail">
-                {s.station}
-              </Text>
-              <Text style={styles.stationCardDistrict} numberOfLines={1} ellipsizeMode="tail">
-                {s.district}
-              </Text>
-            </View>
+        keyboardShouldPersistTaps="handled"
+        renderItem={({ item: s }) => {
+          const fleet = s.slug ? fleetMap.get(s.slug) : undefined;
+          const rawLast = fleet?.anchor ?? null;
+          const severity = classifyDepthMbgl(rawLast);
+          const day30Pred = fleet?.q50_level ?? null;
+          const predDepth =
+            day30Pred != null && Number.isFinite(day30Pred)
+              ? Math.abs(day30Pred)
+              : null;
+          const change30d = fleet?.change_30d_m ?? null;
+          const isRising = change30d != null && change30d >= 0;
+
+          return (
             <TouchableOpacity
-              style={styles.exploreBtn}
+              style={styles.stationCard}
+              activeOpacity={0.7}
               onPress={() => s.slug && onSelectStation(s.slug)}
             >
-              <Text style={styles.exploreBtnText}>Explore →</Text>
+              <View style={styles.cardTopRow}>
+                <View style={styles.stationCardLeft}>
+                  <Text style={styles.stationCardName}>{s.station}</Text>
+                  <Text style={styles.stationCardDistrict}>
+                    {s.district}
+                    {s.slug ? ` • ${s.slug.split("-").pop()?.toUpperCase()}` : ""}
+                  </Text>
+                </View>
+                <View
+                  style={[
+                    styles.severityBadge,
+                    {
+                      backgroundColor: severity.bgColor,
+                      borderColor: severity.borderColor,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[styles.severityDot, { backgroundColor: severity.color }]}
+                  />
+                  <Text
+                    style={[styles.severityText, { color: severity.textColor }]}
+                  >
+                    {severity.shortLabel}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.cardBottomRow}>
+                <View style={styles.metricsGroup}>
+                  <View style={styles.metricPill}>
+                    <Text style={styles.metricLabel}>30D Pred</Text>
+                    <Text style={styles.metricValue}>
+                      {predDepth != null ? `${predDepth.toFixed(2)} mbgl` : "N/A"}
+                    </Text>
+                  </View>
+                  {change30d != null && Number.isFinite(change30d) && (
+                    <View
+                      style={[
+                        styles.trendPill,
+                        {
+                          backgroundColor: isRising
+                            ? colors.positiveBg
+                            : colors.negativeBg,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.trendText,
+                          {
+                            color: isRising
+                              ? colors.positiveText
+                              : colors.negativeText,
+                          },
+                        ]}
+                      >
+                        {change30d >= 0 ? "+" : ""}
+                        {change30d.toFixed(2)}m
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                <View style={styles.exploreBtn}>
+                  <Text style={styles.exploreBtnText}>Forecast →</Text>
+                </View>
+              </View>
             </TouchableOpacity>
-          </TouchableOpacity>
-        )}
+          );
+        }}
         contentContainerStyle={styles.listContent}
       />
     </View>
@@ -139,9 +213,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
     borderRadius: 20,
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     gap: spacing.sm,
     ...elevation.medium,
   },
@@ -160,36 +234,31 @@ const styles = StyleSheet.create({
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     borderRadius: 16,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs + 1,
     gap: spacing.sm,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.low,
   },
-  searchIcon: { fontSize: 14 },
   searchInput: {
     flex: 1,
     ...typography.body,
     color: colors.textPrimary,
     paddingVertical: spacing.sm,
   },
-  chipsContainer: { paddingTop: spacing.sm },
+  chipsContainer: { paddingTop: spacing.xs, paddingBottom: spacing.xs },
   chipsScroll: {
-    paddingHorizontal: spacing.lg,
-    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    gap: spacing.sm,
   },
   chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: colors.surface,
-    borderRadius: radii.full,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    marginRight: spacing.sm,
-    gap: spacing.xs,
+    paddingVertical: spacing.xs + 2,
+    borderRadius: radii.full,
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
   },
@@ -197,41 +266,31 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
-  chipActiveSafe: { borderColor: colors.positive },
-  chipActiveCaution: { borderColor: colors.negative },
-  chipDot: { width: 8, height: 8, borderRadius: 4 },
   chipText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.textPrimary,
-  },
-  chipTextActive: { color: colors.onPrimary },
-  chipCount: {
-    borderRadius: radii.full,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
-    marginLeft: spacing.xs,
-  },
-  chipCountText: {
-    fontSize: 10,
-    fontWeight: "bold",
+    ...typography.labelSm,
     color: colors.textSecondary,
   },
+  chipTextActive: { color: colors.onPrimary },
   listContent: {
-    paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     paddingBottom: BOTTOM_NAV_CLEARANCE,
   },
   stationCard: {
-    flexDirection: "row",
-    alignItems: "center",
     backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    marginHorizontal: spacing.lg,
+    borderRadius: 18,
+    padding: spacing.md + 2,
+    marginHorizontal: spacing.md,
     marginBottom: spacing.sm,
     borderWidth: 1,
     borderColor: colors.border,
+    gap: spacing.sm,
+    ...elevation.low,
+  },
+  cardTopRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
   },
   stationCardLeft: { flex: 1, gap: 2 },
   stationCardName: {
@@ -240,13 +299,54 @@ const styles = StyleSheet.create({
   },
   stationCardDistrict: {
     ...typography.caption,
-    color: colors.textSecondary,
+    color: colors.textMuted,
   },
+  severityBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 3,
+    borderWidth: 1,
+  },
+  severityDot: { width: 7, height: 7, borderRadius: 3.5 },
+  severityText: { fontSize: 10, fontWeight: "700" },
+  cardBottomRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  metricsGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    flexWrap: "wrap",
+    flex: 1,
+  },
+  metricPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: colors.surfaceContainerLow,
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  metricLabel: { fontSize: 10, color: colors.textMuted, fontWeight: "600" },
+  metricValue: { fontSize: 11, color: colors.textPrimary, fontWeight: "700" },
+  trendPill: {
+    borderRadius: radii.full,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  trendText: { fontSize: 10, fontWeight: "700" },
   exploreBtn: {
     backgroundColor: colors.primaryLight,
-    borderRadius: radii.sm,
+    borderRadius: radii.full,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
+    paddingVertical: spacing.xs + 2,
   },
-  exploreBtnText: { ...typography.labelSm, color: colors.primaryDeep, fontWeight: "600" },
+  exploreBtnText: { ...typography.labelSm, color: colors.primaryDeep, fontWeight: "700" },
 });

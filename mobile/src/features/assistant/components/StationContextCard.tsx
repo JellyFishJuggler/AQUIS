@@ -82,11 +82,7 @@ export function StationContextCard({
 
       <View style={styles.contextNameRow}>
         <View style={{ flex: 1 }}>
-          <Text
-            style={styles.contextStationName}
-            numberOfLines={1}
-            ellipsizeMode="tail"
-          >
+          <Text style={styles.contextStationName}>
             {facts.station ?? "Station"}
           </Text>
           <Text style={styles.contextSubtitle} numberOfLines={1}>
@@ -141,13 +137,13 @@ export function StationContextCard({
 
 const styles = StyleSheet.create({
   contextCard: {
-    backgroundColor: colors.glassSurfaceStrong,
+    backgroundColor: colors.surface,
     marginHorizontal: spacing.md,
     marginTop: spacing.xs,
     borderRadius: 20,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     ...elevation.medium,
   },
   contextEyebrow: {
@@ -178,12 +174,12 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   codeBadge: {
-    backgroundColor: colors.glassTintBlue,
+    backgroundColor: colors.primaryLight,
     borderRadius: radii.full,
     paddingHorizontal: spacing.sm,
     paddingVertical: 3,
     borderWidth: 1,
-    borderColor: colors.glassBorderSubtle,
+    borderColor: colors.border,
   },
   codeBadgeText: {
     fontSize: 10,
@@ -196,12 +192,12 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   detailBtn: {
-    backgroundColor: colors.glassTintBlue,
+    backgroundColor: colors.primaryLight,
     borderRadius: radii.full,
     paddingHorizontal: spacing.sm,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: colors.glassBorderSubtle,
+    borderColor: colors.border,
   },
   detailBtnText: {
     fontSize: 10,
@@ -212,9 +208,9 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: colors.glassSurfaceSubtle,
+    backgroundColor: colors.surfaceContainerLow,
     borderWidth: 1,
-    borderColor: colors.glassBorderSubtle,
+    borderColor: colors.border,
     justifyContent: "center",
     alignItems: "center",
   },
@@ -241,11 +237,11 @@ const styles = StyleSheet.create({
   contextStatsRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.glassSurfaceSubtle,
+    backgroundColor: colors.surfaceContainerLow,
     borderRadius: 14,
     paddingVertical: spacing.sm,
     borderWidth: 1,
-    borderColor: colors.glassBorderSubtle,
+    borderColor: colors.border,
   },
   contextStat: { flex: 1, alignItems: "center", gap: 2 },
   contextStatLabel: {
@@ -261,6 +257,6 @@ const styles = StyleSheet.create({
   contextStatDivider: {
     width: 1,
     height: 26,
-    backgroundColor: colors.glassBorderSubtle,
+    backgroundColor: colors.border,
   },
 });

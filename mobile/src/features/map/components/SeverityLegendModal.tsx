@@ -142,11 +142,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   glassCard: {
-    backgroundColor: "rgba(255, 255, 255, 0.94)",
+    backgroundColor: colors.surface,
     borderRadius: 24,
     padding: spacing.xl,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     maxHeight: "80%",
     ...elevation.high,
   },
