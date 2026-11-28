@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text, StyleSheet, Dimensions } from "react-native";
 import Svg, {
   Polyline,
   Polygon,
@@ -30,7 +30,9 @@ export function RecoveryCurveCard({
   series: any;
   forecast: any;
 }) {
-  const [chartW, setChartW] = useState(0);
+  const [chartW, setChartW] = useState(() =>
+    Math.max(220, Dimensions.get("window").width - 108)
+  );
 
   const { historical, forecastPts } = useMemo(() => {
     const rawPts = Array.isArray(series?.points) ? series.points : [];
@@ -100,11 +102,11 @@ export function RecoveryCurveCard({
       ? day30Signed - currentDepth
       : (facts.forecast?.change_30d_pred ?? null);
 
-  const padL = 36;
-  const padR = 10;
-  const padT = 10;
-  const padB = 22;
-  const chartH = 128;
+  const padL = 44;
+  const padR = 12;
+  const padT = 12;
+  const padB = 24;
+  const chartH = 144;
   const plotW = Math.max(chartW - padL - padR, 0);
   const plotH = chartH - padT - padB;
 
