@@ -95,6 +95,45 @@ export const colors = {
   mapPinDecline: "#EF4444",
   mapPinRise: "#10B981",
 
+  // ── CGWB Groundwater Depth Severity (India mbgl bands) ──
+  severityVeryGood: "#059669",
+  severityVeryGoodBg: "#ECFDF5",
+  severityVeryGoodBorder: "#6EE7B7",
+  severityVeryGoodText: "#065F46",
+
+  severityGood: "#10B981",
+  severityGoodBg: "#D1FAE5",
+  severityGoodBorder: "#A7F3D0",
+  severityGoodText: "#065F46",
+
+  severityModerate: "#F59E0B",
+  severityModerateBg: "#FFFBEB",
+  severityModerateBorder: "#FDE68A",
+  severityModerateText: "#92400E",
+
+  severityLow: "#EA580C",
+  severityLowBg: "#FFF7ED",
+  severityLowBorder: "#FDBA74",
+  severityLowText: "#9A3412",
+
+  severityVeryLow: "#DC2626",
+  severityVeryLowBg: "#FEF2F2",
+  severityVeryLowBorder: "#FCA5A5",
+  severityVeryLowText: "#991B1B",
+
+  severityInactive: "#64748B",
+  severityInactiveBg: "#F1F5F9",
+  severityInactiveBorder: "#CBD5E1",
+  severityInactiveText: "#475569",
+
+  // ── Glassmorphism surfaces ──
+  glassSurface: "rgba(255, 255, 255, 0.80)",
+  glassSurfaceStrong: "rgba(255, 255, 255, 0.90)",
+  glassSurfaceSubtle: "rgba(248, 250, 255, 0.72)",
+  glassTintBlue: "rgba(239, 246, 255, 0.78)",
+  glassBorder: "rgba(255, 255, 255, 0.88)",
+  glassBorderSubtle: "rgba(148, 163, 184, 0.28)",
+
   // ── Telemetry card (dark) ──
   telemetryCard: "#213145",
   telemetryCardText: "#EAF1FF",

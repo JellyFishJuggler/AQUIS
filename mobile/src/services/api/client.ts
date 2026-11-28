@@ -12,6 +12,12 @@ export class ApiRequestError extends Error {
   }
 }
 
+function parseSafeJson<T>(raw: string): T {
+  // Flask / Python may emit bare NaN or Infinity; sanitize to null before JSON.parse
+  const sanitized = raw.replace(/:\s*(-?Infinity|NaN)\b/g, ": null");
+  return JSON.parse(sanitized) as T;
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -22,10 +28,19 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
       headers: { "Content-Type": "application/json", ...init?.headers },
     });
     if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
+      const text = await res.text().catch(() => "");
+      let body: unknown = {};
+      if (text) {
+        try {
+          body = parseSafeJson<unknown>(text);
+        } catch {
+          body = { error: text };
+        }
+      }
       throw new ApiRequestError(res.status, body);
     }
-    return res.json();
+    const text = await res.text();
+    return parseSafeJson<T>(text);
   } finally {
     clearTimeout(timer);
   }

@@ -9,15 +9,38 @@ export const LEAFLET_HTML = `<!DOCTYPE html>
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body, #map { width: 100%; height: 100%; }
-  .leaflet-control-attribution { font-size: 9px !important; }
+  html, body, #map { width: 100%; height: 100%; background: #EEF4FF; }
+  .leaflet-control-attribution { font-size: 9px !important; opacity: 0.75; }
+  .leaflet-bottom.leaflet-right { bottom: 96px !important; right: 10px !important; }
   .station-marker {
-    width: 14px; height: 14px; border-radius: 50%;
-    background: #fff; border: 2.5px solid #94A3B8;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #FFFFFF;
     display: flex; align-items: center; justify-content: center;
+    transition: transform 0.15s ease;
   }
-  .station-marker .dot { width: 6px; height: 6px; border-radius: 50%; }
+  .station-marker .dot {
+    width: 9px; height: 9px; border-radius: 50%;
+  }
+  .station-marker.inactive {
+    width: 14px; height: 14px;
+    background: rgba(241, 245, 249, 0.85);
+    border: 2px dashed #64748B;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.15);
+    opacity: 0.78;
+  }
+  .station-marker.inactive .dot {
+    width: 4px; height: 4px;
+    background: #64748B;
+  }
+  .marker-cluster-small, .marker-cluster-medium, .marker-cluster-large {
+    background-color: rgba(2, 132, 199, 0.20) !important;
+  }
+  .marker-cluster-small div, .marker-cluster-medium div, .marker-cluster-large div {
+    background-color: rgba(2, 132, 199, 0.88) !important;
+    color: #FFFFFF !important;
+    font-weight: 700 !important;
+    font-family: -apple-system, sans-serif !important;
+  }
   .error-overlay {
     position: fixed; top: 0; left: 0; right: 0; bottom: 0;
     background: #E8F0FE; display: flex; flex-direction: column;
@@ -39,30 +62,33 @@ export const LEAFLET_HTML = `<!DOCTYPE html>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script>
 (function() {
+  var UP_CENTER = [26.8467, 80.9462];
+  var UP_ZOOM = 6.5;
   var map, mcg, geojsonLayer = null, tilesLoaded = false;
 
   function postMsg(obj) {
     try { window.ReactNativeWebView.postMessage(JSON.stringify(obj)); } catch(e) {}
   }
 
-  function zoneColor(zone) {
-    if (zone === 'safe') return '#16A34A';
-    if (zone === 'watch') return '#F59E0B';
-    if (zone === 'alert' || zone === 'danger') return '#DC2626';
-    return '#94A3B8';
-  }
-
-  function makeIcon(color) {
+  function makeIcon(color, isInactive) {
+    if (isInactive) {
+      return L.divIcon({
+        className: '',
+        html: '<div class="station-marker inactive"><div class="dot"></div></div>',
+        iconSize: [14, 14],
+        iconAnchor: [7, 7]
+      });
+    }
     return L.divIcon({
       className: '',
-      html: '<div class="station-marker"><div class="dot" style="background:' + color + '"></div></div>',
-      iconSize: [14, 14],
-      iconAnchor: [7, 7]
+      html: '<div class="station-marker" style="border: 2px solid ' + color + '; box-shadow: 0 0 0 3px ' + color + '33, 0 2px 4px rgba(15,23,42,0.18);"><div class="dot" style="background:' + color + ';"></div></div>',
+      iconSize: [16, 16],
+      iconAnchor: [8, 8]
     });
   }
 
   function init() {
-    map = L.map('map', { center: [26.8467, 80.9462], zoom: 6.5, zoomControl: false, attributionControl: true });
+    map = L.map('map', { center: UP_CENTER, zoom: UP_ZOOM, zoomControl: false, attributionControl: true });
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -76,17 +102,21 @@ export const LEAFLET_HTML = `<!DOCTYPE html>
       if (!tilesLoaded) document.getElementById('error-overlay').classList.remove('hidden');
     }).addTo(map);
 
-    mcg = L.markerClusterGroup({ maxClusterRadius: 40, spiderfyOnMaxZoom: true, showCoverageOnHover: false, disableClusteringAtZoom: 15 });
+    mcg = L.markerClusterGroup({ maxClusterRadius: 42, spiderfyOnMaxZoom: true, showCoverageOnHover: false, disableClusteringAtZoom: 14 });
     map.addLayer(mcg);
 
-    setTimeout(function() { if (!tilesLoaded) { document.getElementById('error-overlay').classList.remove('hidden'); postMsg({ type: 'mapReady' }); } }, 8000);
+    setTimeout(function() {
+      if (!tilesLoaded) {
+        document.getElementById('error-overlay').classList.remove('hidden');
+        postMsg({ type: 'mapReady' });
+      }
+    }, 8000);
   }
 
-  window.setStations = function(stationsJson, zoneMapJson) {
+  window.setStations = function(stationsJson) {
     if (!map || !mcg) return;
     var stations = typeof stationsJson === 'string' ? JSON.parse(stationsJson) : stationsJson;
-    var zoneMap = typeof zoneMapJson === 'string' ? JSON.parse(zoneMapJson) : (zoneMapJson || {});
-    if (!Array.isArray(stations) || stations.length === 0) return;
+    if (!Array.isArray(stations)) return;
     mcg.clearLayers();
     var added = 0;
     for (var i = 0; i < stations.length; i++) {
@@ -95,8 +125,9 @@ export const LEAFLET_HTML = `<!DOCTYPE html>
       var lon = s.lon || s.longitude;
       if (!lat || !lon || (lat === 0 && lon === 0)) continue;
       var slug = s.slug || '';
-      var color = zoneColor(zoneMap[slug] || '');
-      var m = L.marker([lat, lon], { icon: makeIcon(color) });
+      var color = s.color || '#64748B';
+      var isInactive = !!s.isInactive;
+      var m = L.marker([lat, lon], { icon: makeIcon(color, isInactive) });
       (function(sl, st, di) {
         m.on('click', function() { postMsg({ type: 'markerClick', slug: sl, station: st, district: di }); });
       })(slug, s.station || '', s.district || '');
@@ -111,7 +142,24 @@ export const LEAFLET_HTML = `<!DOCTYPE html>
     var geojson = typeof gj === 'string' ? JSON.parse(gj) : gj;
     if (!geojson) return;
     if (geojsonLayer) { map.removeLayer(geojsonLayer); geojsonLayer = null; }
-    geojsonLayer = L.geoJSON(geojson, { style: { color: 'rgba(2,132,199,0.35)', weight: 1.2, fillColor: 'rgba(2,132,199,0.02)', fillOpacity: 0.02 } }).addTo(map);
+    geojsonLayer = L.geoJSON(geojson, {
+      style: {
+        color: 'rgba(2, 132, 199, 0.35)',
+        weight: 1.2,
+        fillColor: 'rgba(2, 132, 199, 0.03)',
+        fillOpacity: 0.03
+      }
+    }).addTo(map);
+  };
+
+  window.resetView = function() {
+    if (!map) return;
+    map.setView(UP_CENTER, UP_ZOOM, { animate: true });
+  };
+
+  window.focusStation = function(lat, lon) {
+    if (!map || !lat || !lon) return;
+    map.setView([lat, lon], 12, { animate: true });
   };
 
   init();
