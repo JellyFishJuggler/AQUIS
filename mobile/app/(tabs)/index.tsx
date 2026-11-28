@@ -24,9 +24,10 @@ import {
 } from "@/features/map/components/MapSearchAndFilters";
 import { SeverityLegendModal } from "@/features/map/components/SeverityLegendModal";
 import { LEAFLET_HTML } from "@/features/map/constants/leafletHtml";
+import { useReconciledFleet } from "@/features/map/hooks/useReconciledFleet";
 import {
+  STALE_AGE_DAYS,
   classifyFleetStation,
-  type SeverityInfo,
   type SeverityTier,
 } from "@/features/map/utils/severity";
 import {
@@ -54,7 +55,7 @@ function computeRecentWindowDates(datasetLast: string | null | undefined): {
 } {
   const refMs = parseApiTimestampMs(datasetLast) ?? Date.now();
   const toDate = new Date(refMs).toISOString().split("T")[0];
-  const fromDate = new Date(refMs - 45 * 86_400_000).toISOString().split("T")[0];
+  const fromDate = new Date(refMs - STALE_AGE_DAYS * 86_400_000).toISOString().split("T")[0];
   return { from: fromDate, to: toDate };
 }
 
@@ -77,8 +78,6 @@ export default function MapHomeScreen() {
   const [recentSeries, setRecentSeries] = useState<SeriesPointRaw[] | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [mapWebViewReady, setMapWebViewReady] = useState(false);
-  // Live severity updates discovered when inspecting individual stations in /series
-  const [liveOverrides, setLiveOverrides] = useState<Record<string, SeverityInfo>>({});
 
   useEffect(() => {
     getStoredUserName().then(setUserName);
@@ -125,6 +124,17 @@ export default function MapHomeScreen() {
 
   const datasetLast = healthData?.dataset_last ?? fleetForecastsData?.generated_at ?? null;
 
+  const {
+    reconciledMap,
+    progress: reconcileProgress,
+    markStationVerified,
+  } = useReconciledFleet({
+    stations,
+    fleetForecasts: fleetForecastsData?.forecasts ?? [],
+    datasetLast,
+    pauseScan: loadingDetail,
+  });
+
   const fleetMap = useMemo(() => {
     const map = new Map<string, FleetForecastItem>();
     if (fleetForecastsData?.forecasts) {
@@ -140,11 +150,13 @@ export default function MapHomeScreen() {
       .filter((s) => s.lat !== 0 && s.lon !== 0)
       .map((s) => {
         const fleetItem = s.slug ? fleetMap.get(s.slug) : undefined;
-        const override = s.slug ? liveOverrides[s.slug] : undefined;
-        const severity = override ?? classifyFleetStation(fleetItem, datasetLast);
+        const verified = s.slug ? reconciledMap[s.slug] : undefined;
+        const severity = verified
+          ? verified.severity
+          : classifyFleetStation(fleetItem, datasetLast);
         return { station: s, fleetItem, severity };
       });
-  }, [stations, fleetMap, liveOverrides, datasetLast]);
+  }, [stations, fleetMap, reconciledMap, datasetLast]);
 
   const severityCounts = useMemo(() => {
     const counts: Record<SeverityTier, number> = { ...EMPTY_COUNTS };
@@ -203,7 +215,6 @@ export default function MapHomeScreen() {
         setStationForecast(fcVal);
         setRecentSeries(seriesVal);
 
-        // Reconcile marker severity if live telemetry differs from fleet scan snapshot
         const fleetItem = fleetMap.get(slug);
         const resolved = resolveStationSheetState({
           fleetItem,
@@ -212,10 +223,7 @@ export default function MapHomeScreen() {
           recentSeries: seriesVal,
           datasetLast,
         });
-        setLiveOverrides((prev) => ({
-          ...prev,
-          [slug]: resolved.severity,
-        }));
+        markStationVerified(slug, resolved);
       } catch {
         if (activeTapId.current === tapId) {
           setRecentSeries([]);
@@ -226,7 +234,7 @@ export default function MapHomeScreen() {
         }
       }
     },
-    [showSheet, datasetLast, fleetMap]
+    [showSheet, datasetLast, fleetMap, markStationVerified]
   );
 
   const mapFallbackMessage = useMemo(() => {
@@ -358,6 +366,7 @@ export default function MapHomeScreen() {
         datasetLast={datasetLast}
         loading={stationsLoading || fleetLoading}
         hasError={!!stationsError}
+        syncProgress={reconcileProgress}
         userInitials={userInitials}
         legendOpen={legendOpen}
         onToggleLegend={() => setLegendOpen((v) => !v)}
