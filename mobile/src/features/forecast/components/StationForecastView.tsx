@@ -208,26 +208,6 @@ export function StationForecastView({
             </View>
 
             <View style={styles.chartCard}>
-              <View style={styles.chartHeader}>
-                <View>
-                  <Text style={styles.chartTitle}>Forecast</Text>
-                  <Text style={styles.chartSubtitle}>30D forecast</Text>
-                </View>
-                {hasForecastData && (
-                  <View style={styles.legendRow}>
-                    <View style={styles.legendItem}>
-                      <View
-                        style={[styles.legendLine, { backgroundColor: colors.primaryLight }]}
-                      />
-                      <Text style={styles.legendText}>uncertainty</Text>
-                    </View>
-                    <View style={styles.legendItem}>
-                      <View style={[styles.legendLine, { backgroundColor: colors.primary }]} />
-                      <Text style={styles.legendText}>forecast</Text>
-                    </View>
-                  </View>
-                )}
-              </View>
               {hasForecastData ? (
                 <ForecastChart
                   trajectory={trajectory}
