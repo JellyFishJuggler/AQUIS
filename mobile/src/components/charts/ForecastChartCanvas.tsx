@@ -103,9 +103,9 @@ export function ForecastChartCanvas({
         const s95 = -Math.abs(p.q95);
         return {
           ...p,
-          q05: Math.min(s05, s95),
+          q05: Math.min(s05, s50, s95),
           q50: s50,
-          q95: Math.max(s05, s95),
+          q95: Math.max(s05, s50, s95),
         };
       })
       .sort((a, b) => a.day - b.day);

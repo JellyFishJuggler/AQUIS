@@ -6,6 +6,7 @@ import {
   useFleetForecasts,
   useStationFactsBySlug,
   useForecast,
+  useStationSeries,
 } from "@/hooks";
 import { ForecastStationPicker } from "@/features/forecast/components/ForecastStationPicker";
 import { StationForecastView } from "@/features/forecast/components/StationForecastView";
@@ -43,6 +44,9 @@ export default function ForecastTabScreen() {
 
   const { data: facts, loading: factsLoading } = useStationFactsBySlug(selectedSlug);
   const { data: forecast, loading: fcLoading, error: forecastError } = useForecast(selectedSlug);
+  const { data: seriesData, loading: seriesLoading } = useStationSeries(selectedSlug, {
+    limit: 500,
+  });
 
   const fleetMap = useMemo(() => {
     const m = new Map<string, FleetForecastItem>();
@@ -91,6 +95,9 @@ export default function ForecastTabScreen() {
         forecast={forecast}
         fcLoading={fcLoading}
         forecastError={forecastError}
+        recentSeries={seriesLoading ? null : seriesData?.points ?? []}
+        seriesLoading={seriesLoading}
+        datasetLast={datasetLast}
         onBack={() => setSelectedSlug(null)}
       />
     );

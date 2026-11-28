@@ -81,7 +81,7 @@ export default function StationDetailSheet({
   );
 
   // Wait cleanly while station telemetry & forecast verification runs
-  if (loading && (!station || !forecast)) {
+  if (loading) {
     return (
       <View style={styles.sheetLoading}>
         <View style={styles.handle} />
@@ -350,23 +350,6 @@ export default function StationDetailSheet({
             )}
           </View>
         </View>
-
-        {resolved.forecastAvailable &&
-          resolved.bandLow != null &&
-          resolved.bandHigh != null && (
-            <View style={styles.calibrationRow}>
-              <View style={styles.calibrationLeft}>
-                <Ionicons name="analytics-outline" size={15} color={colors.primary} />
-                <Text style={styles.calibrationLabel}>90% Band:</Text>
-                <Text style={styles.calibrationValues}>
-                  {resolved.bandLow.toFixed(2)}–{resolved.bandHigh.toFixed(2)} mbgl
-                </Text>
-              </View>
-              <View style={styles.mlBadge}>
-                <Text style={styles.mlBadgeText}>TRAJ V2</Text>
-              </View>
-            </View>
-          )}
 
         {loading && !resolved.chartWindow ? (
           <View style={styles.chartLoadingCard}>
