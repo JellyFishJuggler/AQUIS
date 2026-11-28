@@ -13,6 +13,7 @@ interface MapHeaderProps {
   datasetLast: string | null;
   loading: boolean;
   hasError: boolean;
+  syncProgress?: { done: number; total: number } | null;
   userInitials: string | null;
   legendOpen: boolean;
   onToggleLegend: () => void;
@@ -26,6 +27,7 @@ export function MapHeader({
   datasetLast,
   loading,
   hasError,
+  syncProgress,
   userInitials,
   legendOpen,
   onToggleLegend,
@@ -43,7 +45,11 @@ export function MapHeader({
   if (hasError) {
     subtitle = "Telemetry service offline";
   } else if (!loading && totalStations > 0) {
-    const syncText = datasetLast ? ` · Sync ${formatIstShort(datasetLast.replace(" ", "T"))}` : "";
+    const syncText = syncProgress
+      ? ` · Verifying ${syncProgress.done}/${syncProgress.total}`
+      : datasetLast
+      ? ` · Sync ${formatIstShort(datasetLast.replace(" ", "T"))}`
+      : "";
     subtitle = `${liveCount} Live · ${inactiveCount} Offline${syncText}`;
   }
 

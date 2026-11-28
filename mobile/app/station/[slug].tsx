@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -12,14 +12,22 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { colors, typography } from "@/constants/colors";
 import { spacing, radii, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
 import {
-  useStationFactsBySlug,
+  useApiHealth,
+  useFleetForecasts,
   useForecast,
+  useStationFactsBySlug,
+  useStationSeries,
   useStations,
 } from "@/hooks";
 import BottomNav from "@/components/ui/BottomNav";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { RealSeriesChart } from "@/features/stations/components/RealSeriesChart";
 import { useDistrictRank } from "@/features/stations/hooks/useDistrictRank";
+import { STALE_AGE_DAYS } from "@/features/map/utils/severity";
+import {
+  parseApiTimestampMs,
+  resolveStationSheetState,
+} from "@/features/map/utils/telemetry";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 function TabButton({
@@ -50,13 +58,51 @@ export default function StationDetailScreen() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<"live" | "forecast">("live");
   const { data: stations } = useStations();
+  const { data: healthData } = useApiHealth();
+  const { data: fleetData } = useFleetForecasts(2000);
   const { data: facts, loading, error, refetch } = useStationFactsBySlug(
     slug ?? null
   );
   const { data: forecast } = useForecast(slug ?? null);
   const districtRank = useDistrictRank(slug, facts, stations);
 
-  if (loading) {
+  const datasetLast = healthData?.dataset_last ?? fleetData?.generated_at ?? null;
+  const seriesWindow = useMemo(() => {
+    const refMs = parseApiTimestampMs(datasetLast) ?? Date.now();
+    return {
+      from: new Date(refMs - STALE_AGE_DAYS * 86_400_000).toISOString().split("T")[0],
+      to: new Date(refMs).toISOString().split("T")[0],
+    };
+  }, [datasetLast]);
+
+  const { data: recentSeriesData, loading: recentSeriesLoading } = useStationSeries(
+    slug ?? null,
+    {
+      drivers: ["rain"],
+      from: seriesWindow.from,
+      to: seriesWindow.to,
+      limit: 300,
+    }
+  );
+
+  const fleetItem = useMemo(
+    () => (slug ? fleetData?.forecasts?.find((f) => f.slug === slug) : undefined),
+    [fleetData, slug]
+  );
+
+  const resolved = useMemo(
+    () =>
+      resolveStationSheetState({
+        fleetItem,
+        stationDetail: facts,
+        forecast,
+        recentSeries: recentSeriesLoading ? null : recentSeriesData?.points ?? [],
+        datasetLast,
+      }),
+    [fleetItem, facts, forecast, recentSeriesData, recentSeriesLoading, datasetLast]
+  );
+
+  if (loading || (recentSeriesLoading && !recentSeriesData)) {
     return (
       <View style={styles.screen}>
         <StatusBar
@@ -94,20 +140,32 @@ export default function StationDetailScreen() {
     );
   }
 
-  const level = facts?.last ?? 0;
-  const anchorGwl = forecast?.anchor_gwl ?? level;
-  const anchorTime = forecast?.anchor_time ?? "";
-  const change30d = facts?.forecast?.change_30d_pred ?? 0;
-  const direction = facts?.forecast?.direction ?? "stable";
-  const isRising =
-    direction === "expected rise" || direction === "rising";
-  const scarcity =
-    facts?.precautions?.[0]?.level === "watch" ? "Watch" : "Safe";
+  const signedLevel = resolved.effectiveRawGwl ?? facts?.last ?? 0;
+  const level = Math.abs(signedLevel);
+  const anchorGwl =
+    resolved.forecastAvailable && forecast?.anchor_gwl != null
+      ? Math.abs(forecast.anchor_gwl)
+      : level;
+  const anchorTime = resolved.effectiveLastDate ?? forecast?.anchor_time ?? "";
+  const change30d = resolved.forecastAvailable ? (resolved.change30d ?? 0) : 0;
+  const direction = resolved.directionLabel ?? "stable";
+  const isRising = direction === "rising";
+  const isDeclining = direction === "declining";
+  const scarcity = !resolved.hasLiveTelemetry
+    ? "Offline Archive"
+    : facts?.precautions?.[0]?.level === "watch"
+    ? "Watch"
+    : "Safe";
 
   const districtCtx = facts?.district_context;
-  const districtMedian = districtCtx?.median ?? facts?.district_median ?? 0;
+  const districtMedianSigned = districtCtx?.median ?? facts?.district_median ?? 0;
+  const districtMedian = Math.abs(districtMedianSigned);
   const diffFromMedian = level - districtMedian;
-  const isAboveMedian = diffFromMedian > 0;
+  const isDeeperThanMedian = diffFromMedian > 0;
+  const minSigned = districtCtx?.min_level ?? 0;
+  const maxSigned = districtCtx?.max_level ?? 1;
+  const signedSpan = maxSigned - minSigned || 1;
+  const isAboveMedianSigned = signedLevel > districtMedianSigned;
 
   return (
     <View style={styles.screen}>
@@ -126,12 +184,25 @@ export default function StationDetailScreen() {
           >
             <Text style={styles.backArrow}>←</Text>
           </TouchableOpacity>
-          <Text style={styles.topTitle}>Live Telemetry Analysis</Text>
+          <Text style={styles.topTitle}>
+            {resolved.hasLiveTelemetry
+              ? "Live Telemetry Analysis"
+              : "Historical Station Archive"}
+          </Text>
         </View>
 
         <View style={styles.headerSection}>
           <View style={styles.headerEyebrow}>
-            <Text style={styles.headerEyebrowText}>LIVE TELEMETRY</Text>
+            <Text
+              style={[
+                styles.headerEyebrowText,
+                !resolved.hasLiveTelemetry && { color: colors.severityInactiveText },
+              ]}
+            >
+              {resolved.hasLiveTelemetry
+                ? `LIVE TELEMETRY · ${resolved.severity.label.toUpperCase()} (${resolved.severity.rangeLabel})`
+                : "GOV TELEMETRY OFFLINE · HISTORICAL ARCHIVE"}
+            </Text>
           </View>
           <Text style={styles.stationName} numberOfLines={1} ellipsizeMode="tail">
             {facts?.station ?? "Station"}
@@ -143,27 +214,30 @@ export default function StationDetailScreen() {
 
         <View style={styles.tabsRow}>
           <TabButton
-            label="Live Telemetry"
+            label={resolved.hasLiveTelemetry ? "Live Telemetry" : "Archive Telemetry"}
             active={activeTab === "live"}
             onPress={() => setActiveTab("live")}
           />
           <TabButton
-            label="30D Forecast"
+            label={resolved.forecastAvailable ? "30D Forecast" : "Forecast (N/A)"}
             active={false}
-                    onPress={() => router.push(`/(tabs)/forecast?slug=${slug}`)}
+            onPress={() => router.push(`/(tabs)/forecast?slug=${slug}`)}
           />
         </View>
 
         <>
-            <View style={styles.projectedCard}>
-              <Text style={styles.projectedLabel}>
-                CURRENT GROUNDWATER LEVEL
+          <View style={styles.projectedCard}>
+            <Text style={styles.projectedLabel}>
+              {resolved.hasLiveTelemetry
+                ? "CURRENT GROUNDWATER DEPTH"
+                : "LAST RECORDED GROUNDWATER DEPTH"}
+            </Text>
+            <View style={styles.projectedRow}>
+              <Text style={styles.projectedValue}>
+                {level.toFixed(2)}
               </Text>
-              <View style={styles.projectedRow}>
-                <Text style={styles.projectedValue}>
-                  {level.toFixed(2)}
-                </Text>
-                <Text style={styles.projectedUnit}>mbgl</Text>
+              <Text style={styles.projectedUnit}>mbgl</Text>
+              {resolved.forecastAvailable ? (
                 <View
                   style={[
                     styles.changeBadge,
@@ -182,154 +256,204 @@ export default function StationDetailScreen() {
                       },
                     ]}
                   >
-                    {isRising ? "↑" : "↓"}{" "}
-                    {Math.abs(change30d).toFixed(2)}m
+                    {isRising ? "↑" : "↓"} {Math.abs(change30d).toFixed(2)}m
                   </Text>
                 </View>
-              </View>
-
-              <View style={styles.anchorRow}>
-                <Text style={styles.anchorIcon}>🎯</Text>
-                <Text style={styles.anchorLabel}>Anchor GWL:</Text>
-                <Text style={styles.anchorValue}>
-                  {anchorGwl.toFixed(2)} mbgl
-                </Text>
-                <Text style={styles.anchorTime}>{anchorTime}</Text>
-              </View>
-
-              <View style={styles.metricsRow}>
-                <View style={styles.metricItem}>
-                  <Text style={styles.metricLabel}>Forecast:</Text>
-                  <Text style={[styles.metricValue, { color: isRising ? colors.positive : direction === "expected decline" || direction === "declining" ? colors.negative : colors.textSecondary }]}>
-                    {isRising ? "↑ Rising" : direction === "expected decline" || direction === "declining" ? "↓ Declining" : "→ Stable"}
-                  </Text>
-                </View>
-                <View style={styles.metricItem}>
-                  <Text style={styles.metricLabel}>Water Scarcity:</Text>
+              ) : (
+                <View
+                  style={[
+                    styles.changeBadge,
+                    { backgroundColor: colors.severityInactiveBg },
+                  ]}
+                >
                   <Text
                     style={[
-                      styles.metricValue,
-                      {
-                        color:
-                          scarcity === "Safe"
-                            ? colors.positive
-                            : colors.warning,
-                      },
+                      styles.changeBadgeText,
+                      { color: colors.severityInactiveText },
                     ]}
                   >
-                    {scarcity}
+                    {resolved.hasLiveTelemetry
+                      ? "No 30D Forecast"
+                      : "Telemetry Outdated"}
                   </Text>
                 </View>
-              </View>
+              )}
             </View>
 
-            <RealSeriesChart slug={slug ?? null} />
-
-            <TouchableOpacity
-              style={styles.driverBtn}
-              activeOpacity={0.7}
-              onPress={() => slug && router.push(`/drivers/${slug}`)}
-            >
-              <Text style={styles.driverBtnText}>
-                GET MORE INFORMATION PER DRIVER
+            <View style={styles.anchorRow}>
+              <Text style={styles.anchorIcon}>🎯</Text>
+              <Text style={styles.anchorLabel}>
+                {resolved.hasLiveTelemetry ? "Latest Obs:" : "Last Gov Update:"}
               </Text>
-            </TouchableOpacity>
+              <Text style={styles.anchorValue}>
+                {anchorGwl.toFixed(2)} mbgl
+              </Text>
+              <Text style={styles.anchorTime}>{anchorTime}</Text>
+            </View>
 
-            {districtCtx && (
-              <View style={styles.benchmarkCard}>
-                <View style={styles.benchmarkHeader}>
-                  <Text style={styles.benchmarkIcon}>📊</Text>
-                  <Text style={styles.benchmarkTitle}>
-                    District Hydrological{"\n"}Benchmark
-                  </Text>
-                  {districtRank ? (
-                    <View style={styles.rankBadge}>
-                      <Text style={styles.rankText}>
-                        Rank #{districtRank.rank}/{districtRank.total}
-                      </Text>
-                    </View>
-                  ) : (
-                    <View style={styles.rankBadge}>
-                      <ActivityIndicator size={10} color={colors.primary} />
-                    </View>
-                  )}
-                </View>
-
-                <Text style={styles.benchmarkCompare}>
-                  <Text style={{ color: colors.positive, fontWeight: "700" }}>
-                    {Math.abs(diffFromMedian).toFixed(2)} m{" "}
-                    {isAboveMedian ? "higher" : "lower"}
-                  </Text>{" "}
-                  than {facts?.district ?? "district"} median across{" "}
-                  {districtCtx.n_stations} stations.
+            <View style={styles.metricsRow}>
+              <View style={styles.metricItem}>
+                <Text style={styles.metricLabel}>Forecast:</Text>
+                <Text
+                  style={[
+                    styles.metricValue,
+                    {
+                      color: !resolved.forecastAvailable
+                        ? colors.textMuted
+                        : isRising
+                        ? colors.positive
+                        : isDeclining
+                        ? colors.negative
+                        : colors.textSecondary,
+                    },
+                  ]}
+                >
+                  {!resolved.forecastAvailable
+                    ? resolved.hasLiveTelemetry
+                      ? "Unavailable"
+                      : "Paused (Offline)"
+                    : isRising
+                    ? "↑ Rising"
+                    : isDeclining
+                    ? "↓ Declining"
+                    : "→ Stable"}
                 </Text>
+              </View>
+              <View style={styles.metricItem}>
+                <Text style={styles.metricLabel}>Status:</Text>
+                <Text
+                  style={[
+                    styles.metricValue,
+                    {
+                      color: !resolved.hasLiveTelemetry
+                        ? colors.severityInactiveText
+                        : scarcity === "Safe"
+                        ? colors.positive
+                        : colors.warning,
+                    },
+                  ]}
+                >
+                  {scarcity}
+                </Text>
+              </View>
+            </View>
+          </View>
 
-                <View style={styles.depthBar}>
-                  <Text style={styles.depthLabel}>
-                    Below Median: {districtCtx.min_level?.toFixed(1) ?? "—"}m
-                  </Text>
-                  <Text style={styles.depthMedian}>
-                    Median: {districtCtx.median?.toFixed(1) ?? "—"}m
-                  </Text>
-                  <Text style={styles.depthLabel}>
-                    Above Median:{" "}
-                    {districtCtx.max_level?.toFixed(1) ?? "—"}m
-                  </Text>
-                </View>
+          <RealSeriesChart slug={slug ?? null} />
 
-                <View style={styles.gaugeContainer}>
-                  <View style={styles.gaugeTrack}>
-                    {/* Median marker at center */}
-                    <View
-                      style={[
-                        styles.gaugeMedianMarker,
-                        { left: "50%" },
-                      ]}
-                    />
-                    {/* Station value fill from median */}
-                    <View
-                      style={[
-                        styles.gaugeFill,
-                        {
-                          left: isAboveMedian ? "50%" : `${Math.max(5, ((level - (districtCtx.min_level ?? 0)) / ((districtCtx.max_level ?? 1) - (districtCtx.min_level ?? 0))) * 100)}%`,
-                          width: `${Math.abs(((level - (districtCtx.median ?? 0)) / ((districtCtx.max_level ?? 1) - (districtCtx.min_level ?? 0))) * 100)}%`,
-                        },
-                      ]}
-                    />
-                    {/* Station dot */}
-                    <View
-                      style={[
-                        styles.gaugeStationDot,
-                        {
-                          left: `${Math.min(
-                            95,
-                            Math.max(
-                              5,
-                              ((level -
-                                (districtCtx.min_level ?? 0)) /
-                                ((districtCtx.max_level ?? 1) -
-                                  (districtCtx.min_level ?? 0))) *
-                                100
-                            )
-                          )}%`,
-                        },
-                      ]}
-                    />
+          <TouchableOpacity
+            style={styles.driverBtn}
+            activeOpacity={0.7}
+            onPress={() => slug && router.push(`/drivers/${slug}`)}
+          >
+            <Text style={styles.driverBtnText}>
+              GET MORE INFORMATION PER DRIVER
+            </Text>
+          </TouchableOpacity>
+
+          {districtCtx && (
+            <View style={styles.benchmarkCard}>
+              <View style={styles.benchmarkHeader}>
+                <Text style={styles.benchmarkIcon}>📊</Text>
+                <Text style={styles.benchmarkTitle}>
+                  District Hydrological{"\n"}Benchmark
+                </Text>
+                {districtRank ? (
+                  <View style={styles.rankBadge}>
+                    <Text style={styles.rankText}>
+                      Rank #{districtRank.rank}/{districtRank.total}
+                    </Text>
                   </View>
-                </View>
+                ) : (
+                  <View style={styles.rankBadge}>
+                    <ActivityIndicator size={10} color={colors.primary} />
+                  </View>
+                )}
+              </View>
 
-                <View style={styles.clusterRow}>
-                  <Text style={styles.clusterLabel}>
-                    Regional Cluster{"\n"}Spread
-                  </Text>
-                  <Text style={styles.clusterValue}>
-                    Station: {level.toFixed(2)}m (
-                    {isAboveMedian ? "Above Median" : "Below Median"})
-                  </Text>
+              <Text style={styles.benchmarkCompare}>
+                <Text
+                  style={{
+                    color: isDeeperThanMedian ? colors.warningDeep : colors.positive,
+                    fontWeight: "700",
+                  }}
+                >
+                  {Math.abs(diffFromMedian).toFixed(2)} m{" "}
+                  {isDeeperThanMedian ? "deeper" : "shallower"}
+                </Text>{" "}
+                than {facts?.district ?? "district"} median ({districtMedian.toFixed(1)} m) across{" "}
+                {districtCtx.n_stations} stations.
+              </Text>
+
+              <View style={styles.depthBar}>
+                <Text style={styles.depthLabel}>
+                  Min: {districtCtx.min_level?.toFixed(1) ?? "—"}m
+                </Text>
+                <Text style={styles.depthMedian}>
+                  Median: {districtCtx.median?.toFixed(1) ?? "—"}m
+                </Text>
+                <Text style={styles.depthLabel}>
+                  Max: {districtCtx.max_level?.toFixed(1) ?? "—"}m
+                </Text>
+              </View>
+
+              <View style={styles.gaugeContainer}>
+                <View style={styles.gaugeTrack}>
+                  <View
+                    style={[
+                      styles.gaugeMedianMarker,
+                      { left: "50%" },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.gaugeFill,
+                      {
+                        left: isAboveMedianSigned
+                          ? "50%"
+                          : `${Math.min(
+                              95,
+                              Math.max(
+                                5,
+                                ((signedLevel - minSigned) / signedSpan) * 100
+                              )
+                            )}%`,
+                        width: `${Math.min(
+                          50,
+                          Math.abs(((signedLevel - districtMedianSigned) / signedSpan) * 100)
+                        )}%`,
+                      },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.gaugeStationDot,
+                      {
+                        left: `${Math.min(
+                          95,
+                          Math.max(
+                            5,
+                            ((signedLevel - minSigned) / signedSpan) * 100
+                          )
+                        )}%`,
+                      },
+                    ]}
+                  />
                 </View>
               </View>
-            )}
-          </>
+
+              <View style={styles.clusterRow}>
+                <Text style={styles.clusterLabel}>
+                  Regional Cluster{"\n"}Depth
+                </Text>
+                <Text style={styles.clusterValue}>
+                  Station: {level.toFixed(2)} mbgl (
+                  {isDeeperThanMedian ? "Deeper than Median" : "Shallower than Median"})
+                </Text>
+              </View>
+            </View>
+          )}
+        </>
       </ScrollView>
       <BottomNav />
     </View>
@@ -468,88 +592,11 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     flex: 1,
   },
-  metricIcon: { fontSize: 16 },
   metricLabel: { ...typography.bodySm, color: colors.textSecondary },
   metricValue: {
     ...typography.bodySm,
     color: colors.textPrimary,
     fontWeight: "600",
-  },
-
-  chartCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  chartHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  chartTitle: { ...typography.titleMd, color: colors.textPrimary },
-  chartLegend: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-  },
-  legendLine: { width: 16, height: 2, borderRadius: 1 },
-  legendLabel: { ...typography.bodySm, color: colors.textSecondary },
-  filterIcon: { fontSize: 16, color: colors.textMuted },
-  chartSubtitle: {
-    ...typography.bodySm,
-    color: colors.textMuted,
-    marginBottom: spacing.md,
-  },
-
-  chartYLabel: {
-    ...typography.codeMono,
-    color: colors.textMuted,
-    fontSize: 9,
-    textAlign: "right",
-    height: 160 / 4,
-  },
-  chartRow: {
-    flexDirection: "row",
-    alignItems: "stretch",
-  },
-  chartYLabelsCol: {
-    width: 48,
-    justifyContent: "space-between",
-    paddingTop: 4,
-    paddingBottom: 4,
-  },
-  chartArea: {
-    flex: 1,
-    height: 160,
-    position: "relative",
-  },
-  chartXLabels: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginLeft: 48,
-    marginTop: spacing.xs,
-  },
-  chartXLabel: { ...typography.codeMono, color: colors.textMuted, fontSize: 9 },
-  chartPlaceholder: {
-    height: 160,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: radii.md,
-    gap: spacing.xs,
-  },
-  chartPlaceholderTitle: {
-    ...typography.body,
-    color: colors.textSecondary,
-    fontWeight: "600",
-  },
-  chartPlaceholderText: {
-    ...typography.bodySm,
-    color: colors.textMuted,
-    textAlign: "center",
-    paddingHorizontal: spacing.lg,
   },
 
   driverBtn: {
