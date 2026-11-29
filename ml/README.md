@@ -123,22 +123,24 @@ merged pipeline modules and read via `serving/core.py` loaders. The Streamlit sh
 inspection and demonstration; it does not replace the mobile APK or production
 serving paths.
 
-### Assistant page (Ollama, local)
+### Assistant page (Gemini + tool-grounded RAG)
 
 Ported from the `ml/` tool but wired to *this* app's data + model: facts from
 `data/aligned/table_6h.parquet` and the 30-day outlook from the same pooled
-XGBoost model as the Forecast page. Scope is **station-pinned**. The LLM only
-phrases pre-computed facts (no invented numbers); the instant facts panel works
-even if Ollama is down. Requires the local Ollama server + model:
+XGBoost model as the Forecast page. Scope is **station-pinned**. Gemini uses
+function calling to invoke Python tools backed by the core-ML helpers (station
+facts, forecast, district context, historical records, drivers, annual history,
+fleet recency) and phrases the final answer **only** from those tool results.
+The instant facts panel works even when Gemini is unavailable.
+
+Set in the repo root `.env`:
 
 ```bash
-ollama serve            # usually already running as a service
-ollama pull qwen2.5:3b # ~2 GB, one-time
+GEMINI_API_KEY=...                       # required
+GEMINI_MODEL=gemini-3.5-flash-lite       # optional override
 ```
 
-Model override: `AQUIS_OLLAMA_MODEL` in the repo `.env` (same read pattern as
-`LULC_STATISTICS_API_KEY`). `core/assistant.py` = logic (served via the
-`/assistant/chat` endpoint).
+`core/assistant.py` = logic (served via the `/assistant/chat` endpoint).
 
 Voice input lives on the mobile client only:
 the app transcribes on-device (Android SpeechRecognizer / iOS

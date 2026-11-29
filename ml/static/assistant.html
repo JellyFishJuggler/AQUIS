@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AQUIS — Qwen Assistant</title>
+<title>AQUIS — Gemini Assistant</title>
 <style>
   :root {
     --bg: #f6f8fa;
@@ -136,8 +136,8 @@
 
 <header>
   <div>
-    <h1>AQUIS — Qwen Assistant</h1>
-    <div class="sub" id="statusLine">Checking Ollama…</div>
+    <h1>AQUIS — Gemini Assistant</h1>
+    <div class="sub" id="statusLine">Checking Gemini…</div>
   </div>
   <div class="spacer"></div>
   <a class="back" href="forecast.html">Forecast map &rarr;</a>
@@ -180,15 +180,15 @@
         <div class="note">Pick a station, then ask a question. Numbers are computed in Python; the model only phrases them.</div>
       </div>
       <div class="note">
-        Runs fully offline through Ollama with <b>Qwen 2.5 (3B)</b>. Answers usually take
-        <b>10–60 s</b> on a laptop, depending on the question length.
+        Answers come from <b>Gemini</b> using tool-grounded RAG over live AQUIS facts.
+        Numbers are computed in Python; the model only phrases them.
       </div>
     </aside>
   </div>
 </main>
 
 <footer>
-  Qwen answers are generated from observed AQUIS facts and must not be treated as measurements.
+  Gemini answers are generated from observed AQUIS facts and must not be treated as measurements.
 </footer>
 
 <script>
@@ -217,7 +217,7 @@
     stationName: "",
     district: "",
     busy: false,
-    model: "qwen2.5:3b"
+    model: "gemini-3.5-flash-lite"
   };
 
   const SUGGESTIONS = [
@@ -278,32 +278,26 @@
   async function loadHealth() {
     try {
       const h = await getJSON("/health");
-      const ol = h.ollama || {};
-      const pulled = Array.isArray(ol.models) ? ol.models : [];
+      const gm = h.gemini || {};
 
-      // Qwen only: the page is a Qwen demo, so there is no model picker and
-      // no listing of the other pulled models.
-      state.model = ol.model || "qwen2.5:3b";
-      const installed = pulled.includes(state.model);
+      state.model = gm.model || "gemini-3.5-flash-lite";
+      const ready = !!gm.configured;
 
       const lastTs = h.dataset_last ? new Date(h.dataset_last) : null;
       const lastLabel = lastTs && !isNaN(lastTs)
         ? lastTs.toLocaleString()
         : (h.dataset_last || "unknown");
       elStatusLine.innerHTML =
-        "Ollama <b>" + (ol.server ? "online" : "offline") + "</b> · model <b>" +
+        "Gemini <b>" + (ready ? "configured" : "offline") + "</b> · model <b>" +
         esc(state.model) + "</b>" +
-        (ol.server && !installed ? " · model not pulled" : "") +
         " · data through <b>" + esc(lastLabel) + "</b>";
-      elStatusLine.style.color = ol.server ? "" : "var(--bad)";
+      elStatusLine.style.color = ready ? "" : "var(--bad)";
 
-      if (!ol.server) {
-        setStatus("Ollama is not reachable. Start it with: ollama serve", "warn");
-      } else if (!installed) {
-        setStatus("Ollama is running but " + state.model + " is not pulled. Run: ollama pull " + state.model, "warn");
+      if (!ready) {
+        setStatus("GEMINI_API_KEY missing in <repo>/.env — add a key to enable the assistant.", "warn");
       }
     } catch (e) {
-      elStatusLine.textContent = "Ollama status unavailable";
+      elStatusLine.textContent = "Gemini status unavailable";
       elStatusLine.style.color = "var(--bad)";
       setStatus("Cannot reach the API at " + state.api + ". Start it with: python api.py", "error");
     }
@@ -487,7 +481,7 @@
       const meta = document.createElement("div");
       meta.className = "meta";
       meta.textContent = e.status === 503
-        ? "Ollama is not answering — start it with: ollama serve"
+        ? "Gemini is unavailable — check GEMINI_API_KEY / GEMINI_MODEL in <repo>/.env"
         : (e.status ? "HTTP " + e.status : "network error");
       pending.appendChild(meta);
       elMessages.scrollTop = elMessages.scrollHeight;

@@ -16,7 +16,7 @@ AQUIS is a full-stack groundwater monitoring system that turns raw telemetry int
 - **Trajectory v2 Engine** — A direct multi-horizon model producing 120 genuine 6-hourly steps (not interpolated) with per-horizon q05/q50/q95 quantile bands calibrated to 90% coverage at every horizon.
 - **Evidence-Based Confidence** — Each trajectory point carries a HIGH / DIRECTIONAL / LOW label computed from interval quality, performance against persistence, directional agreement, data freshness, and driver availability.
 - **Fleet-Wide Monitoring** — Automated scans across 502+ active stations surface decline/recovery trends, zone classifications (safe / caution / critical), and district-level summaries.
-- **Station-Locked AI Assistant** — A local LLM (Ollama, llama3.2:3b) answers questions grounded in pre-computed station facts and forecast data — no hallucinated numbers.
+- **Station-Locked AI Assistant** — Gemini answers via tool-grounded RAG over pre-computed station facts and forecast data — no hallucinated numbers.
 - **Real-Time Refresh Daemon** — A 6-hourly cycle (01/07/13/19 IST) fetches fresh NWIC telemetry, recomputes features, runs inference, and publishes forecast files.
 - **Mobile App** — A React Native (Expo) app with map view, station search/browse, forecast visualization, live telemetry analysis, driver analysis, and the AI assistant — all consuming the same ML API.
 
@@ -68,7 +68,7 @@ A **near-real-time refresh daemon** (`ml/refresh/`) keeps forecast surfaces curr
 - PostgreSQL 14+
 - Python 3.11+ (venv/packages tested on 3.14)
 - Expo CLI (for mobile app)
-- Ollama (for AI assistant)
+- Gemini API key (`GEMINI_API_KEY` in root `.env`, for the AI assistant)
 
 ### 1. Backend
 
@@ -100,7 +100,7 @@ venv/bin/streamlit run app.py     # http://localhost:8501
 ```
 The ML venv lives at `ml/venv` (Python 3.14). Use `ml/venv/bin/python` for all pipelines below.
 
-> The optional **AI assistant** page needs **Ollama**: install `ollama`, then `ollama pull llama3.2:3b` and ensure `ollama serve` is running. The instant-facts panel works even when Ollama is down.
+> The optional **AI assistant** page needs a Gemini key: set `GEMINI_API_KEY` in the root `.env` (optional `GEMINI_MODEL`, default `gemini-3.5-flash-lite`). The instant-facts panel works even when Gemini is unavailable.
 
 ### 5. Frontend (web)
 
@@ -243,7 +243,8 @@ Sources (manifest quality, association method, soil/LULC status). Legacy pages (
 | ML_SERVICE_URL | http://localhost:5000 | Python ML service URL (Flask api.py; proxy via Node gateway) |
 | ML_TIMEOUT_MS | 60000 | ML request timeout |
 | BACKEND_URL | http://localhost:3000 | Data/CSV paths used by some ML helper scripts |
-| AQUIS_OLLAMA_MODEL | llama3.2:3b | Assistant model override |
+| GEMINI_API_KEY | — | Gemini API key for the assistant (root `.env`) |
+| GEMINI_MODEL | gemini-3.5-flash-lite | Assistant model override |
 | LULC_STATISTICS_API_KEY | — | ISRO Bhuvan LULC API key (Sources page) |
 
 ---
@@ -253,7 +254,7 @@ Sources (manifest quality, association method, soil/LULC status). Legacy pages (
 Full backend/ML endpoint reference lives in **[`docs/api.md`](docs/api.md)**. Summary:
 
 - **Node `:3000`** endpoints: stations, telemetry, assessments (CGWB), trends (Mann-Kendall + Sen's slope), ml-data, data-quality, ingestion.
-- **ML Flask `:5000` (`ml/api.py`, live, v3.3.0)** — JSON endpoints: root `/` (lists available routes), `/health`, `/stations` (with district/q filtering, lat/lon per station), `/stations/<slug>` (per-station facts, no LLM), `/stations/<slug>/series` (6-hourly GWL + driver points for relation charts), `/stations/<slug>/alerts` (notification-ready zone + reasons + top drivers, no LLM), `/fleet/alerts` (fleet-wide zones for bell-icon/notification center), `/districts` (district list with water-scarcity status), `/districts/<name>` (district detail + station list), `/fleet/recovery` (recovery/decline ranking), `/forecast/<slug>` (trajectory v2), `/assistant/chat` (Ollama-backed LLM). CORS enabled; the Node gateway can proxy via `ML_SERVICE_URL`.
+- **ML Flask `:5000` (`ml/api.py`, live, v3.5.0)** — JSON endpoints: root `/` (lists available routes), `/health`, `/stations` (with district/q filtering, lat/lon per station), `/stations/<slug>` (per-station facts, no LLM), `/stations/<slug>/series` (6-hourly GWL + driver points for relation charts), `/stations/<slug>/alerts` (notification-ready zone + reasons + top drivers, no LLM), `/fleet/alerts` (fleet-wide zones for bell-icon/notification center), `/districts` (district list with water-scarcity status), `/districts/<name>` (district detail + station list), `/fleet/recovery` (recovery/decline ranking), `/forecast/<slug>` (trajectory v2), `/assistant/chat` (Gemini-backed, tool-grounded RAG). CORS enabled; the Node gateway can proxy via `ML_SERVICE_URL`.
 
 ---
 
@@ -276,7 +277,7 @@ ML validation: stdlib `unittest` suite in `ml/tests/` (151 data-gated tests, no 
 - CGWB classification: Safe (<70%) / Semi-Critical (70–90%) / Critical (90–100%) / Over-Exploited (>100%).
 - Forecast uncertainty: **calibrated 90% interval** (q05/q95, k=1.0), median half-width ≈1.03 m.
 - Fleet (Sep 2026 scan): **502 stations scored** — median Δ +0.32 m, 0 declining, 259 recovering.
-- Assistant: Ollama llama3.2:3b, station-pinned, grounded in pre-computed facts.
+- Assistant: Gemini (tool-grounded RAG), station-pinned, grounded in pre-computed facts.
 
 ---
 
@@ -286,7 +287,7 @@ ML validation: stdlib `unittest` suite in `ml/tests/` (151 data-gated tests, no 
 |-------|-------|
 | Backend | Node.js, Express.js, PostgreSQL |
 | ML Engine | Python, Flask, XGBoost, scikit-learn, joblib, scipy |
-| LLM Assistant | Ollama, llama3.2:3b |
+| LLM Assistant | Gemini API, tool-grounded RAG |
 | ML Dashboard | Streamlit, Plotly, Altair |
 | Web Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS v4, Chart.js |
 | Mobile App | React Native (Expo ~52), Expo Router, WebView (Leaflet/OSM) |
