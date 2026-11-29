@@ -26,6 +26,11 @@ station-locked LLM assistant.
 - Node.js Express API — `back-end/` (port 3000), proxying `/ml/*` to the Flask service via `mlGateway.js`
 - Refresh daemon — `ml/refresh/` — 6-hourly fetch→inference→publish grid on `{01,07,13,19}:00 IST` (see `ml/README.md` "Refresh pipeline")
 
+> **Assistant update (live):** `/assistant/chat` now uses the Gemini API
+> (default `gemini-3.5-flash-lite`, key `GEMINI_API_KEY`) with a small
+> tool-grounded RAG loop over core-ML helpers. Older Ollama/Qwen references in
+> this document are historical and no longer describe the running service.
+
 ---
 ---
 

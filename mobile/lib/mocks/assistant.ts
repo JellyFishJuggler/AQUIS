@@ -117,12 +117,12 @@ export const mockAssistantNoTelemetry: AssistantResponse = {
 // ml-build-spec §10.10 — error shapes
 export const mockErrors = {
   missingQuestion: { error: "bad request", detail: "`question` is required" },
-  assistantDown: { error: "assistant unavailable", detail: "Ollama server not responding" },
+  assistantDown: { error: "assistant unavailable", detail: "Gemini API not responding" },
   mlDown: { error: "ML service error", detail: "ML service unavailable" },
   unknownSlug: { error: "unknown slug" },
   noModel: { error: "no model", detail: "No trained model for station 'XYZ-999'", trained: false },
   noFeatures: { error: "no valid features", detail: "Station has insufficient data for prediction" },
-  ollamaDown: { error: "assistant failed", detail: "Connection refused", hint: "is Ollama running?" },
+  geminiDown: { error: "assistant failed", detail: "Connection refused", hint: "check GEMINI_API_KEY" },
   routeNotFound: { error: "Route not found" },
 } as const;
 
