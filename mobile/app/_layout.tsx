@@ -2,12 +2,15 @@ import React, { useEffect, useState } from "react";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { ActivityIndicator, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { useFonts } from "expo-font";
+import { Ionicons } from "@expo/vector-icons";
 import { colors } from "@/constants/colors";
 import { getOnboardingState } from "@/utils/onboarding";
 
 export default function RootLayout() {
   const router = useRouter();
   const segments = useSegments();
+  const [fontsLoaded] = useFonts(Ionicons.font);
   const [onboardingComplete, setOnboardingComplete] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -26,7 +29,7 @@ export default function RootLayout() {
     }
   }, [onboardingComplete, segments, router]);
 
-  if (onboardingComplete === null) {
+  if (onboardingComplete === null || !fontsLoaded) {
     return (
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: colors.background }}>
         <ActivityIndicator size="large" color={colors.primary} />
