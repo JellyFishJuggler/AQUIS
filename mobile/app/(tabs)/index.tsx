@@ -2,174 +2,127 @@ import React, { useState, useMemo, useCallback, useRef, useEffect } from "react"
 import {
   View,
   Text,
-  TextInput,
-  TouchableOpacity,
   StyleSheet,
   StatusBar,
   Dimensions,
   Animated,
   PanResponder,
   ActivityIndicator,
+  Keyboard,
 } from "react-native";
 import { WebView } from "react-native-webview";
 import { useRouter } from "expo-router";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useStations, useFleetAlerts } from "../../lib/hooks";
-import { fetchStationFacts, fetchForecast } from "../../lib/api";
-import { colors, typography } from "../../theme/colors";
-import { spacing, radii, elevation, BOTTOM_NAV_CLEARANCE } from "../../theme/spacing";
-import StationDetailSheet from "../../components/StationDetailSheet";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { StationDetailResponse } from "../../types/api";
-import type { ForecastResponse } from "../../types/forecast";
+import { useStations, useFleetForecasts, useApiHealth } from "@/hooks";
+import { fetchStationFacts, fetchForecast, fetchStationSeries } from "@/services/api";
+import { getStoredUserName } from "@/utils/onboarding";
+import {
+  filterAndRankStations,
+  geocodeAreaNominatim,
+  haversineKm,
+  matchBuiltInAreas,
+  matchDistricts,
+  type AreaSearchResult,
+  type DistrictMatchResult,
+} from "@/utils/stationSearch";
+import { colors, typography } from "@/constants/colors";
+import { spacing, BOTTOM_NAV_CLEARANCE } from "@/constants/spacing";
+import StationDetailSheet from "@/features/map/components/StationDetailSheet";
+import { MapHeader } from "@/features/map/components/MapHeader";
+import {
+  MapSearchAndFilters,
+  type MapSeverityFilter,
+  type StationSearchSuggestion,
+} from "@/features/map/components/MapSearchAndFilters";
+import { SeverityLegendModal } from "@/features/map/components/SeverityLegendModal";
+import { LEAFLET_HTML } from "@/features/map/constants/leafletHtml";
+import { useReconciledFleet } from "@/features/map/hooks/useReconciledFleet";
+import {
+  STALE_AGE_DAYS,
+  classifyFleetStation,
+  isFleetItemDelayed,
+  type SeverityTier,
+} from "@/features/map/utils/severity";
+import {
+  parseApiTimestampMs,
+  resolveStationSheetState,
+  sanitizeRecentSeries,
+  type SeriesPointRaw,
+} from "@/features/map/utils/telemetry";
+import type { FleetForecastItem, StationDetailResponse } from "@/types/api";
+import type { ForecastResponse } from "@/types/forecast";
 
-const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
+const { height: SCREEN_H } = Dimensions.get("window");
 
-const LEAFLET_HTML = `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>AQUIS Map</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
-<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body, #map { width: 100%; height: 100%; }
-  .leaflet-control-attribution { font-size: 9px !important; }
-  .station-marker {
-    width: 14px; height: 14px; border-radius: 50%;
-    background: #fff; border: 2.5px solid #94A3B8;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
-    display: flex; align-items: center; justify-content: center;
-  }
-  .station-marker .dot { width: 6px; height: 6px; border-radius: 50%; }
-  .error-overlay {
-    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-    background: #E8F0FE; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; z-index: 9999;
-    font-family: -apple-system, sans-serif;
-  }
-  .error-overlay.hidden { display: none; }
-  .error-overlay p { color: #64748B; font-size: 14px; margin-top: 12px; }
-  .error-overlay .icon { font-size: 48px; }
-</style>
-</head>
-<body>
-<div id="map"></div>
-<div id="error-overlay" class="error-overlay">
-  <div class="icon">🗺️</div>
-  <p>Map tiles failed to load — check connection</p>
-</div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
-<script>
-(function() {
-  var map, mcg, geojsonLayer = null, tilesLoaded = false;
+const EMPTY_COUNTS: Record<SeverityTier, number> = {
+  very_good: 0,
+  good: 0,
+  moderate: 0,
+  low: 0,
+  very_low: 0,
+  inactive: 0,
+};
 
-  function postMsg(obj) {
-    try { window.ReactNativeWebView.postMessage(JSON.stringify(obj)); } catch(e) {}
-  }
+interface ActiveLocationFilter {
+  label: string;
+  mode: "district" | "area";
+  district?: string;
+  lat?: number;
+  lon?: number;
+  slugs: Set<string>;
+}
 
-  function zoneColor(zone) {
-    if (zone === 'safe') return '#16A34A';
-    if (zone === 'watch') return '#F59E0B';
-    if (zone === 'alert' || zone === 'danger') return '#DC2626';
-    return '#94A3B8';
-  }
-
-  function makeIcon(color) {
-    return L.divIcon({
-      className: '',
-      html: '<div class="station-marker"><div class="dot" style="background:' + color + '"></div></div>',
-      iconSize: [14, 14],
-      iconAnchor: [7, 7]
-    });
-  }
-
-  function init() {
-    map = L.map('map', { center: [26.8467, 80.9462], zoom: 6.5, zoomControl: false, attributionControl: true });
-    L.control.zoom({ position: 'bottomright' }).addTo(map);
-
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>',
-      maxZoom: 19
-    }).on('load', function() {
-      tilesLoaded = true;
-      document.getElementById('error-overlay').classList.add('hidden');
-      postMsg({ type: 'mapReady' });
-    }).on('error', function() {
-      if (!tilesLoaded) document.getElementById('error-overlay').classList.remove('hidden');
-    }).addTo(map);
-
-    mcg = L.markerClusterGroup({ maxClusterRadius: 40, spiderfyOnMaxZoom: true, showCoverageOnHover: false, disableClusteringAtZoom: 15 });
-    map.addLayer(mcg);
-
-    setTimeout(function() { if (!tilesLoaded) { document.getElementById('error-overlay').classList.remove('hidden'); postMsg({ type: 'mapReady' }); } }, 8000);
-  }
-
-  window.setStations = function(stationsJson, zoneMapJson) {
-    if (!map || !mcg) return;
-    var stations = typeof stationsJson === 'string' ? JSON.parse(stationsJson) : stationsJson;
-    var zoneMap = typeof zoneMapJson === 'string' ? JSON.parse(zoneMapJson) : (zoneMapJson || {});
-    if (!Array.isArray(stations) || stations.length === 0) return;
-    mcg.clearLayers();
-    var added = 0;
-    for (var i = 0; i < stations.length; i++) {
-      var s = stations[i];
-      var lat = s.lat || s.latitude;
-      var lon = s.lon || s.longitude;
-      if (!lat || !lon || (lat === 0 && lon === 0)) continue;
-      var slug = s.slug || '';
-      var color = zoneColor(zoneMap[slug] || '');
-      var m = L.marker([lat, lon], { icon: makeIcon(color) });
-      (function(sl, st, di) {
-        m.on('click', function() { postMsg({ type: 'markerClick', slug: sl, station: st, district: di }); });
-      })(slug, s.station || '', s.district || '');
-      mcg.addLayer(m);
-      added++;
-    }
-    postMsg({ type: 'stationsRendered', count: added });
-  };
-
-  window.setGeojson = function(gj) {
-    if (!map) return;
-    var geojson = typeof gj === 'string' ? JSON.parse(gj) : gj;
-    if (!geojson) return;
-    if (geojsonLayer) { map.removeLayer(geojsonLayer); geojsonLayer = null; }
-    geojsonLayer = L.geoJSON(geojson, { style: { color: 'rgba(2,132,199,0.35)', weight: 1.2, fillColor: 'rgba(2,132,199,0.02)', fillOpacity: 0.02 } }).addTo(map);
-  };
-
-  init();
-})();
-</script>
-</body>
-</html>`;
+function computeWindowDates(endIso: string | null | undefined): {
+  from: string;
+  to: string;
+} {
+  const refMs = parseApiTimestampMs(endIso) ?? Date.now();
+  const toDate = new Date(refMs).toISOString().split("T")[0];
+  const fromDate = new Date(refMs - STALE_AGE_DAYS * 86_400_000).toISOString().split("T")[0];
+  return { from: fromDate, to: toDate };
+}
 
 export default function MapHomeScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const webviewRef = useRef<WebView>(null);
+
   const { data: stations, loading: stationsLoading, error: stationsError } = useStations();
-  const { data: fleetAlertsData, loading: fleetLoading, error: fleetError } = useFleetAlerts(2000);
+  const { data: fleetForecastsData, loading: fleetLoading } = useFleetForecasts(2000);
+  const { data: healthData } = useApiHealth();
+
+  const [userName, setUserName] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [remoteAreas, setRemoteAreas] = useState<AreaSearchResult[]>([]);
+  const [geocodingLoading, setGeocodingLoading] = useState(false);
+  const [locationFilter, setLocationFilter] = useState<ActiveLocationFilter | null>(null);
+  const [activeFilter, setActiveFilter] = useState<MapSeverityFilter>("all");
+  const [legendOpen, setLegendOpen] = useState(false);
 
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [stationDetail, setStationDetail] = useState<StationDetailResponse | null>(null);
   const [stationForecast, setStationForecast] = useState<ForecastResponse | null>(null);
+  const [recentSeries, setRecentSeries] = useState<SeriesPointRaw[] | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [mapWebViewReady, setMapWebViewReady] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [userName, setUserName] = useState("R");
-
-  const webviewRef = useRef<WebView>(null);
-  const sheetY = useRef(new Animated.Value(SCREEN_H)).current;
-  const sheetVisible = useRef(false);
 
   useEffect(() => {
-    AsyncStorage.getItem("aquis_user_name").then((n) => {
-      if (n && n.trim()) setUserName(n.trim().charAt(0).toUpperCase());
-    });
+    getStoredUserName().then(setUserName);
   }, []);
+
+  const userInitials = useMemo(() => {
+    if (!userName?.trim()) return "";
+    const parts = userName.trim().split(/\s+/);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    }
+    return parts[0].slice(0, 2).toUpperCase();
+  }, [userName]);
+
+  const sheetY = useRef(new Animated.Value(SCREEN_H)).current;
+  const sheetVisible = useRef(false);
+  const activeTapId = useRef(0);
 
   const showSheet = useCallback(() => {
     sheetVisible.current = true;
@@ -182,6 +135,7 @@ export default function MapHomeScreen() {
   }, [sheetY]);
 
   const hideSheet = useCallback(() => {
+    activeTapId.current += 1;
     Animated.spring(sheetY, {
       toValue: SCREEN_H,
       useNativeDriver: true,
@@ -192,74 +146,415 @@ export default function MapHomeScreen() {
       setSelectedSlug(null);
       setStationDetail(null);
       setStationForecast(null);
+      setRecentSeries(null);
     });
   }, [sheetY]);
 
-  const stationZoneMap = useMemo(() => {
-    const map = new Map<string, string>();
-    if (fleetAlertsData?.alerts) {
-      for (const a of fleetAlertsData.alerts) {
-        if (a.slug) map.set(a.slug, a.zone);
+  const datasetLast = healthData?.dataset_last ?? fleetForecastsData?.generated_at ?? null;
+
+  // Close the station detail overlay when the keyboard opens (e.g. user taps search)
+  useEffect(() => {
+    const sub = Keyboard.addListener("keyboardDidShow", () => {
+      if (sheetVisible.current) {
+        hideSheet();
+      }
+    });
+    return () => sub.remove();
+  }, [hideSheet]);
+
+  const {
+    reconciledMap,
+    progress: reconcileProgress,
+    markStationVerified,
+  } = useReconciledFleet({
+    stations,
+    fleetForecasts: fleetForecastsData?.forecasts ?? [],
+    datasetLast,
+    pauseScan: loadingDetail,
+  });
+
+  const fleetMap = useMemo(() => {
+    const map = new Map<string, FleetForecastItem>();
+    if (fleetForecastsData?.forecasts) {
+      for (const item of fleetForecastsData.forecasts) {
+        if (item.slug) map.set(item.slug, item);
       }
     }
     return map;
-  }, [fleetAlertsData]);
+  }, [fleetForecastsData]);
+
+  const enrichedStations = useMemo(() => {
+    return stations
+      .filter((s) => s.lat !== 0 && s.lon !== 0)
+      .map((s) => {
+        const fleetItem = s.slug ? fleetMap.get(s.slug) : undefined;
+        const verified = s.slug ? reconciledMap[s.slug] : undefined;
+        const severity = verified
+          ? verified.severity
+          : classifyFleetStation(fleetItem, datasetLast);
+        const isDelayed = verified
+          ? verified.isDelayedFeed
+          : isFleetItemDelayed(fleetItem, datasetLast);
+        const rawGwl = verified?.latestGwl ?? fleetItem?.anchor ?? null;
+        const depthMbgl =
+          rawGwl != null && Number.isFinite(rawGwl) ? Math.abs(rawGwl) : null;
+        return { station: s, fleetItem, severity, isDelayed, depthMbgl };
+      });
+  }, [stations, fleetMap, reconciledMap, datasetLast]);
+
+  const enrichedBySlug = useMemo(() => {
+    const m = new Map<string, (typeof enrichedStations)[number]>();
+    for (const item of enrichedStations) {
+      if (item.station.slug) m.set(item.station.slug, item);
+    }
+    return m;
+  }, [enrichedStations]);
+
+  const { severityCounts, activeFeedCount, delayedCount, noDataCount } = useMemo(() => {
+    const counts: Record<SeverityTier, number> = { ...EMPTY_COUNTS };
+    let liveFeed = 0;
+    let delayed = 0;
+    let noData = 0;
+    for (const item of enrichedStations) {
+      counts[item.severity.tier] += 1;
+      if (item.severity.tier === "inactive") {
+        noData += 1;
+      } else if (item.isDelayed) {
+        delayed += 1;
+      } else {
+        liveFeed += 1;
+      }
+    }
+    return {
+      severityCounts: counts,
+      activeFeedCount: liveFeed,
+      delayedCount: delayed,
+      noDataCount: noData,
+    };
+  }, [enrichedStations]);
+
+  // Suggestions from stations, districts, and local UP areas
+  const districtSuggestions = useMemo(
+    () => matchDistricts(stations, searchQuery),
+    [stations, searchQuery]
+  );
+
+  const builtInAreaSuggestions = useMemo(
+    () => matchBuiltInAreas(searchQuery),
+    [searchQuery]
+  );
+
+  const stationSuggestions = useMemo<StationSearchSuggestion[]>(() => {
+    if (!searchQuery.trim()) return [];
+    // Get direct station matches
+    const ranked = filterAndRankStations(
+      enrichedStations.map((e) => e.station),
+      searchQuery
+    ).slice(0, 20);
+
+    // Also include stations from matched districts that aren't already in ranked
+    const distMatches = matchDistricts(stations, searchQuery);
+    const rankedSlugs = new Set(ranked.map((s) => s.slug).filter(Boolean));
+    const extraFromDistrict: typeof ranked = [];
+    if (distMatches.length > 0) {
+      for (const dm of distMatches) {
+        for (const e of enrichedStations) {
+          if (
+            e.station.district === dm.district &&
+            e.station.slug &&
+            !rankedSlugs.has(e.station.slug)
+          ) {
+            extraFromDistrict.push(e.station);
+            rankedSlugs.add(e.station.slug);
+          }
+        }
+      }
+    }
+
+    const combined = [...ranked, ...extraFromDistrict].slice(0, 25);
+    return combined.map((st) => {
+      const enr = st.slug ? enrichedBySlug.get(st.slug) : undefined;
+      return {
+        station: st,
+        severity: enr?.severity ?? classifyFleetStation(undefined, datasetLast),
+        depthMbgl: enr?.depthMbgl ?? null,
+      };
+    });
+  }, [enrichedStations, enrichedBySlug, searchQuery, datasetLast, stations]);
+
+  // Online Nominatim area geocoding fallback for any town, colony, or tehsil
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 3 || !dropdownOpen) {
+      setRemoteAreas([]);
+      setGeocodingLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setGeocodingLoading(true);
+    const timer = setTimeout(() => {
+      geocodeAreaNominatim(trimmed, controller.signal)
+        .then((res) => {
+          if (!controller.signal.aborted) {
+            setRemoteAreas(res);
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setRemoteAreas([]);
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) {
+            setGeocodingLoading(false);
+          }
+        });
+    }, 380);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, dropdownOpen]);
+
+  const combinedAreas = useMemo(() => {
+    const seen = new Set(builtInAreaSuggestions.map((a) => a.label.toLowerCase()));
+    const extra = remoteAreas.filter((r) => !seen.has(r.label.toLowerCase()));
+    return [...builtInAreaSuggestions, ...extra].slice(0, 5);
+  }, [builtInAreaSuggestions, remoteAreas]);
 
   const filteredStations = useMemo(() => {
-    let list = stations;
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
+    let list = enrichedStations;
+    if (activeFilter !== "all") {
+      list = list.filter((item) => item.severity.tier === activeFilter);
+    }
+    if (locationFilter) {
       list = list.filter(
-        (s) =>
-          s.station.toLowerCase().includes(q) ||
-          s.district.toLowerCase().includes(q) ||
-          (s.slug ?? "").toLowerCase().includes(q)
+        ({ station: s }) => s.slug && locationFilter.slugs.has(s.slug)
       );
+    } else if (searchQuery.trim() && !dropdownOpen) {
+      // If user typed a query and closed dropdown without choosing a specific city/district,
+      // filter map stations by smart matcher
+      const matchedSlugs = new Set(
+        filterAndRankStations(
+          list.map((e) => e.station),
+          searchQuery
+        )
+          .map((s) => s.slug)
+          .filter((sl): sl is string => Boolean(sl))
+      );
+      if (matchedSlugs.size > 0) {
+        list = list.filter((e) => e.station.slug && matchedSlugs.has(e.station.slug));
+      }
     }
     return list;
-  }, [stations, searchQuery]);
+  }, [enrichedStations, activeFilter, locationFilter, searchQuery, dropdownOpen]);
 
   const handleStationTap = useCallback(
     async (slug: string) => {
-      const matchedStation = stations.find((s) => s.slug === slug);
-
+      const tapId = ++activeTapId.current;
+      setDropdownOpen(false);
       setSelectedSlug(slug);
+      setStationDetail(null);
+      setStationForecast(null);
+      setRecentSeries(null);
       setLoadingDetail(true);
       showSheet();
+
       try {
-        const [detail, fc] = await Promise.allSettled([
+        const [detailRes, fcRes, seriesRes] = await Promise.allSettled([
           fetchStationFacts(slug),
           fetchForecast(slug),
+          fetchStationSeries(slug, { drivers: ["rain"], limit: 500 }),
         ]);
-        if (detail.status === "fulfilled") setStationDetail(detail.value);
-        if (fc.status === "fulfilled") setStationForecast(fc.value);
-      } catch (e: any) {
+
+        if (activeTapId.current !== tapId) return;
+
+        const detailVal = detailRes.status === "fulfilled" ? detailRes.value : null;
+        const fcVal = fcRes.status === "fulfilled" ? fcRes.value : null;
+        let seriesVal =
+          seriesRes.status === "fulfilled" ? seriesRes.value.points ?? [] : [];
+
+        if (sanitizeRecentSeries(seriesVal).length === 0) {
+          const fleetItem = fleetMap.get(slug);
+          const fallbackEnd = detailVal?.last_date ?? fleetItem?.anchor_time ?? null;
+          if (fallbackEnd) {
+            const histWin = computeWindowDates(fallbackEnd);
+            try {
+              const histRes = await fetchStationSeries(slug, {
+                drivers: ["rain"],
+                from: histWin.from,
+                to: histWin.to,
+                limit: 300,
+              });
+              if (activeTapId.current !== tapId) return;
+              if (histRes.points?.length) {
+                seriesVal = histRes.points;
+              }
+            } catch {
+              // Keep empty series if historical fallback fails
+            }
+          }
+        }
+
+        setStationDetail(detailVal);
+        setStationForecast(fcVal);
+        setRecentSeries(seriesVal);
+
+        const fleetItem = fleetMap.get(slug);
+        const resolved = resolveStationSheetState({
+          fleetItem,
+          stationDetail: detailVal,
+          forecast: fcVal,
+          recentSeries: seriesVal,
+          datasetLast,
+        });
+        markStationVerified(slug, resolved);
+      } catch {
+        if (activeTapId.current === tapId) {
+          setRecentSeries([]);
+        }
+      } finally {
+        if (activeTapId.current === tapId) {
+          setLoadingDetail(false);
+        }
       }
-      setLoadingDetail(false);
     },
-    [showSheet, stations]
+    [showSheet, datasetLast, fleetMap, markStationVerified]
   );
 
-  const stationsWithCoords = useMemo(
-    () => filteredStations.filter((s) => s.lat !== 0 && s.lon !== 0),
-    [filteredStations]
+  const handleSelectDistrict = useCallback(
+    (d: DistrictMatchResult) => {
+      const slugs = new Set(
+        enrichedStations
+          .filter((e) => e.station.district === d.district && e.station.slug)
+          .map((e) => e.station.slug!)
+      );
+      setLocationFilter({
+        label: `${d.district} District`,
+        mode: "district",
+        district: d.district,
+        slugs,
+      });
+      setSearchQuery(d.district);
+      setDropdownOpen(false);
+      webviewRef.current?.injectJavaScript("window.clearAreaPin(); true;");
+      webviewRef.current?.injectJavaScript(
+        `window.fitBoundsCoords(${JSON.stringify(d.coords)}); true;`
+      );
+    },
+    [enrichedStations]
   );
+
+  const handleSelectArea = useCallback(
+    (area: AreaSearchResult) => {
+      // Find monitoring stations within 55 km of searched area/city, or nearest 8 stations
+      const withDist = enrichedStations
+        .filter((e) => e.station.slug)
+        .map((e) => ({
+          item: e,
+          distKm: haversineKm(area.lat, area.lon, e.station.lat, e.station.lon),
+        }))
+        .sort((a, b) => a.distKm - b.distKm);
+
+      const nearby = withDist.filter((x) => x.distKm <= 55);
+      const chosen = nearby.length > 0 ? nearby.slice(0, 35) : withDist.slice(0, 8);
+      const slugs = new Set(chosen.map((c) => c.item.station.slug!));
+      const coords = chosen.slice(0, 12).map((c) => [c.item.station.lat, c.item.station.lon]);
+
+      setLocationFilter({
+        label: nearby.length > 0 ? `Near ${area.label}` : `Closest to ${area.label}`,
+        mode: "area",
+        lat: area.lat,
+        lon: area.lon,
+        slugs,
+      });
+      setSearchQuery(area.label);
+      setDropdownOpen(false);
+      webviewRef.current?.injectJavaScript(
+        `window.setAreaPin(${area.lat}, ${area.lon}, ${JSON.stringify(coords)}); true;`
+      );
+    },
+    [enrichedStations]
+  );
+
+  const handleSelectStation = useCallback(
+    (suggestion: StationSearchSuggestion) => {
+      const { station } = suggestion;
+      if (!station.slug) return;
+      setLocationFilter(null);
+      setSearchQuery(station.station);
+      setDropdownOpen(false);
+      webviewRef.current?.injectJavaScript("window.clearAreaPin(); true;");
+      if (station.lat && station.lon) {
+        webviewRef.current?.injectJavaScript(
+          `window.focusStation(${station.lat}, ${station.lon}, 14); true;`
+        );
+      }
+      handleStationTap(station.slug);
+    },
+    [handleStationTap]
+  );
+
+  const handleClearAreaFocus = useCallback(() => {
+    setLocationFilter(null);
+    setSearchQuery("");
+    setDropdownOpen(false);
+    webviewRef.current?.injectJavaScript("window.resetView(); true;");
+  }, []);
+
+  const handleSubmitSearch = useCallback(() => {
+    setDropdownOpen(false);
+    if (districtSuggestions.length > 0 && stationSuggestions.length > 1) {
+      // If user typed a full district/city name matching a district, zoom to district
+      const qNorm = searchQuery.trim().toLowerCase();
+      const exactDist = districtSuggestions.find(
+        (d) =>
+          d.district.toLowerCase() === qNorm ||
+          d.matchedAlias?.toLowerCase() === qNorm
+      );
+      if (exactDist) {
+        handleSelectDistrict(exactDist);
+        return;
+      }
+    }
+    if (stationSuggestions.length === 1) {
+      handleSelectStation(stationSuggestions[0]);
+      return;
+    }
+    if (districtSuggestions.length > 0) {
+      handleSelectDistrict(districtSuggestions[0]);
+      return;
+    }
+    if (combinedAreas.length > 0) {
+      handleSelectArea(combinedAreas[0]);
+      return;
+    }
+    if (stationSuggestions.length > 0) {
+      handleSelectStation(stationSuggestions[0]);
+    }
+  }, [
+    districtSuggestions,
+    combinedAreas,
+    stationSuggestions,
+    searchQuery,
+    handleSelectDistrict,
+    handleSelectArea,
+    handleSelectStation,
+  ]);
 
   const mapFallbackMessage = useMemo(() => {
-    if (stationsError) return `Station fetch failed (${stationsError.status}): ${stationsError.body?.error || "check console"}`;
-    if (fleetError) return `Fleet alerts failed (${fleetError.status}): ${fleetError.body?.error || "check console"}`;
+    if (stationsError) {
+      return `Station fetch failed (${stationsError.status}): ${stationsError.body?.error || "check connection"}`;
+    }
     if (stationsLoading) return "Loading stations from API...";
     if (stations.length === 0) return "No stations returned from API.";
     return "Initializing map...";
-  }, [stationsError, fleetError, stationsLoading, stations.length]);
-
-  const zoneMapObj = useMemo(() => {
-    const obj: Record<string, string> = {};
-    stationZoneMap.forEach((v, k) => { obj[k] = v; });
-    return obj;
-  }, [stationZoneMap]);
+  }, [stationsError, stationsLoading, stations.length]);
 
   const geojsonRef = useRef<any>(null);
+  const geojsonSentRef = useRef(false);
   if (!geojsonRef.current) {
     try {
       geojsonRef.current = require("../../assets/geo/up-districts.json");
@@ -270,24 +565,24 @@ export default function MapHomeScreen() {
 
   const injectMapData = useCallback(() => {
     if (!webviewRef.current) return;
-    if (stationsWithCoords.length === 0) {
-      return;
-    }
-    const stationPayload = stationsWithCoords.map((s) => ({
+    const stationPayload = filteredStations.map(({ station: s, severity }) => ({
       slug: s.slug,
       station: s.station,
       district: s.district,
       lat: s.lat,
       lon: s.lon,
+      color: severity.color,
+      isInactive: severity.isInactive,
     }));
-    const js = `window.setStations(${JSON.stringify(stationPayload)}, ${JSON.stringify(zoneMapObj)}); true;`;
+    const js = `window.setStations(${JSON.stringify(stationPayload)}); true;`;
     webviewRef.current.injectJavaScript(js);
 
-    if (geojsonRef.current) {
+    if (geojsonRef.current && !geojsonSentRef.current) {
+      geojsonSentRef.current = true;
       const geoJs = `window.setGeojson(${JSON.stringify(geojsonRef.current)}); true;`;
       webviewRef.current.injectJavaScript(geoJs);
     }
-  }, [stationsWithCoords, zoneMapObj]);
+  }, [filteredStations]);
 
   useEffect(() => {
     if (mapWebViewReady) {
@@ -295,30 +590,41 @@ export default function MapHomeScreen() {
     }
   }, [mapWebViewReady, injectMapData]);
 
-  const handleWebViewMessage = useCallback((event: any) => {
-    try {
-      const raw = event.nativeEvent.data;
-      const data = JSON.parse(raw);
-      if (data.type === "mapReady") {
-        setMapWebViewReady(true);
-      } else if (data.type === "markerClick" && data.slug) {
-        handleStationTap(data.slug);
+  const handleResetView = useCallback(() => {
+    setLocationFilter(null);
+    setSearchQuery("");
+    setDropdownOpen(false);
+    webviewRef.current?.injectJavaScript("window.resetView(); true;");
+  }, []);
+
+  const handleWebViewMessage = useCallback(
+    (event: any) => {
+      try {
+        const raw = event.nativeEvent.data;
+        const data = JSON.parse(raw);
+        if (data.type === "mapReady") {
+          setMapWebViewReady(true);
+        } else if (data.type === "markerClick" && data.slug) {
+          handleStationTap(data.slug);
+        }
+      } catch {
+        // Ignore malformed bridge messages
       }
-    } catch (e) {
-    }
-  }, [handleStationTap]);
+    },
+    [handleStationTap]
+  );
 
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 5,
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 8,
       onPanResponderMove: (_, g) => {
         if (sheetVisible.current && g.dy > 0) {
           sheetY.setValue(g.dy);
         }
       },
       onPanResponderRelease: (_, g) => {
-        if (g.dy > 120) {
+        if (g.dy > 110) {
           hideSheet();
         } else {
           Animated.spring(sheetY, {
@@ -332,11 +638,16 @@ export default function MapHomeScreen() {
     })
   ).current;
 
+  const selectedStationMeta = useMemo(
+    () => (selectedSlug ? stations.find((s) => s.slug === selectedSlug) : undefined),
+    [selectedSlug, stations]
+  );
+  const selectedFleetItem = selectedSlug ? fleetMap.get(selectedSlug) : undefined;
+
   return (
     <View style={styles.screen}>
       <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent />
 
-      {/* Map background */}
       <View style={styles.mapContainer}>
         <WebView
           ref={webviewRef}
@@ -345,7 +656,6 @@ export default function MapHomeScreen() {
           originWhitelist={["*"]}
           javaScriptEnabled={true}
           domStorageEnabled={true}
-          onLoadEnd={() => {}}
           onError={(e) => console.error("[MapHome] WebView onError:", e.nativeEvent)}
           onHttpError={(e) => console.error("[MapHome] WebView onHttpError:", e.nativeEvent.statusCode)}
           onMessage={handleWebViewMessage}
@@ -359,45 +669,64 @@ export default function MapHomeScreen() {
         />
       </View>
 
-      {/* Header overlay */}
-      <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
-        <View style={styles.headerLeft}>
-          <View style={styles.logoAndBrand}>
-            <View style={styles.logoBox}>
-              <Text style={styles.logoIcon}>💧</Text>
-            </View>
-            <Text style={styles.brandText}>AQUIS</Text>
-          </View>
-          <View style={styles.basinInfo}>
-            <View style={styles.basinDot} />
-            <Text style={styles.basinText}>UTTAR PRADESH • GWL</Text>
-          </View>
-        </View>
-        <View style={styles.headerRight}>
-          <TouchableOpacity style={styles.avatarBtn}>
-            <Text style={styles.avatarIcon}>{userName}</Text>
-          </TouchableOpacity>
-        </View>
+      <View
+        style={[styles.topOverlay, { top: insets.top + spacing.xs }]}
+        pointerEvents="box-none"
+      >
+        <MapHeader
+          activeFeedCount={activeFeedCount}
+          delayedCount={delayedCount}
+          noDataCount={noDataCount}
+          totalStations={enrichedStations.length}
+          datasetLast={datasetLast}
+          loading={stationsLoading || fleetLoading}
+          hasError={!!stationsError}
+          syncProgress={reconcileProgress}
+          userInitials={userInitials}
+          legendOpen={legendOpen}
+          onToggleLegend={() => setLegendOpen((v) => !v)}
+          onPressProfile={() => setLegendOpen(true)}
+        />
+
+        <MapSearchAndFilters
+          searchQuery={searchQuery}
+          onSearchChange={(q) => {
+            setSearchQuery(q);
+            setDropdownOpen(q.trim().length > 0);
+            if (!q.trim()) {
+              setLocationFilter(null);
+              webviewRef.current?.injectJavaScript("window.clearAreaPin(); true;");
+            }
+          }}
+          onClearSearch={handleClearAreaFocus}
+          onSubmitSearch={handleSubmitSearch}
+          dropdownVisible={dropdownOpen}
+          geocodingLoading={geocodingLoading}
+          districtSuggestions={districtSuggestions}
+          areaSuggestions={combinedAreas}
+          stationSuggestions={stationSuggestions}
+          activeAreaLabel={locationFilter?.label ?? null}
+          activeAreaCount={locationFilter ? filteredStations.length : undefined}
+          onClearAreaFocus={handleClearAreaFocus}
+          onSelectDistrict={handleSelectDistrict}
+          onSelectArea={handleSelectArea}
+          onSelectStation={handleSelectStation}
+          activeFilter={activeFilter}
+          onFilterChange={setActiveFilter}
+          counts={severityCounts}
+          totalCount={enrichedStations.length}
+          onResetView={handleResetView}
+        />
       </View>
 
-      {/* Search bar */}
-      <View style={styles.searchContainer}>
-        <View style={styles.searchBar}>
-          <Text style={styles.searchIcon}>🔍</Text>
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search station or district..."
-            placeholderTextColor={colors.textMuted}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
-          <TouchableOpacity style={styles.searchAction}>
-            <Text style={styles.searchTargetIcon}>◎</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
+      <SeverityLegendModal
+        visible={legendOpen}
+        onClose={() => setLegendOpen(false)}
+        counts={severityCounts}
+        health={healthData}
+        userName={userName}
+      />
 
-      {/* Station Detail Bottom Sheet */}
       {selectedSlug && (
         <Animated.View
           style={[
@@ -406,28 +735,22 @@ export default function MapHomeScreen() {
           ]}
           {...panResponder.panHandlers}
         >
-          {loadingDetail && !stationDetail ? (
-            <View style={styles.sheetLoading}>
-              <View style={styles.handle} />
-              <ActivityIndicator size="large" color={colors.primary} />
-              <Text style={styles.sheetLoadingText}>Loading station data...</Text>
-            </View>
-          ) : stationDetail ? (
-            <StationDetailSheet
-              station={stationDetail}
-              forecast={stationForecast}
-              onClose={hideSheet}
-              onMoreInfo={() => {
-                hideSheet();
-                if (selectedSlug) router.push(`/station/${selectedSlug}`);
-              }}
-            />
-          ) : (
-            <View style={styles.sheetLoading}>
-              <View style={styles.handle} />
-              <Text style={styles.sheetLoadingText}>Station data unavailable</Text>
-            </View>
-          )}
+          <StationDetailSheet
+            slug={selectedSlug}
+            stationMeta={selectedStationMeta}
+            fleetItem={selectedFleetItem}
+            station={stationDetail}
+            forecast={stationForecast}
+            recentSeries={recentSeries}
+            loading={loadingDetail}
+            datasetLast={datasetLast}
+            onClose={hideSheet}
+            onMoreInfo={() => {
+              const targetSlug = selectedSlug;
+              hideSheet();
+              if (targetSlug) router.push(`/station/${targetSlug}`);
+            }}
+          />
         </Animated.View>
       )}
     </View>
@@ -447,7 +770,7 @@ const styles = StyleSheet.create({
   },
   mapFallback: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: "#E8F0FE",
+    backgroundColor: colors.mapLoadingBg,
     justifyContent: "center",
     alignItems: "center",
     gap: spacing.md,
@@ -456,118 +779,12 @@ const styles = StyleSheet.create({
     ...typography.body,
     color: colors.textMuted,
   },
-  header: {
+  topOverlay: {
     position: "absolute",
-    top: 0,
     left: 0,
     right: 0,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingTop: 52,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.md,
-    backgroundColor: "rgba(255,255,255,0.92)",
-    ...elevation.low,
-  },
-  headerLeft: {
-    flexDirection: "row",
-    alignItems: "center",
+    zIndex: 20,
     gap: spacing.md,
-  },
-  logoAndBrand: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-  },
-  brandText: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: colors.primary,
-    letterSpacing: 0.5,
-  },
-  logoBox: {
-    width: 32,
-    height: 32,
-    borderRadius: radii.md,
-    backgroundColor: colors.primary,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  logoIcon: {
-    fontSize: 16,
-  },
-  basinInfo: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-  },
-  basinDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.positive,
-  },
-  basinText: {
-    ...typography.labelSm,
-    color: colors.textPrimary,
-    fontWeight: "600",
-    letterSpacing: 0.04,
-  },
-  headerRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  avatarBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.primary,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  avatarIcon: {
-    fontSize: 14,
-    fontWeight: "bold",
-    color: colors.onPrimary,
-  },
-  searchContainer: {
-    position: "absolute",
-    top: 108,
-    left: spacing.lg,
-    right: spacing.lg,
-  },
-  searchBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    gap: spacing.sm,
-    ...elevation.medium,
-  },
-  searchIcon: {
-    fontSize: 16,
-  },
-  searchInput: {
-    flex: 1,
-    ...typography.body,
-    color: colors.textPrimary,
-    padding: 0,
-  },
-  searchAction: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.surfaceContainerLow,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  searchTargetIcon: {
-    fontSize: 16,
-    color: colors.primary,
   },
   sheetContainer: {
     position: "absolute",
@@ -575,27 +792,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     paddingBottom: BOTTOM_NAV_CLEARANCE,
-  },
-  handle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.borderStrong,
-    alignSelf: "center",
-    marginTop: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  sheetLoading: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radii.xl,
-    borderTopRightRadius: radii.xl,
-    padding: spacing.xl,
-    alignItems: "center",
-    gap: spacing.md,
-    ...elevation.high,
-  },
-  sheetLoadingText: {
-    ...typography.body,
-    color: colors.textMuted,
+    zIndex: 30,
   },
 });

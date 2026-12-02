@@ -1,6 +1,6 @@
 import React from "react";
 import { Tabs } from "expo-router";
-import BottomNav from "../../components/BottomNav";
+import BottomNav from "@/components/ui/BottomNav";
 
 export default function TabsLayout() {
   return (

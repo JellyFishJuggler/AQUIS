@@ -10,9 +10,9 @@ import {
   Platform,
 } from "react-native";
 import { useRouter } from "expo-router";
-import { colors, typography } from "../../theme/colors";
-import { spacing, radii } from "../../theme/spacing";
-import { saveOnboardingName } from "../../lib/onboarding";
+import { colors, typography } from "@/constants/colors";
+import { spacing, radii } from "@/constants/spacing";
+import { saveOnboardingName } from "@/utils/onboarding";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export default function OnboardingNameScreen() {
@@ -24,7 +24,7 @@ export default function OnboardingNameScreen() {
     const trimmed = name.trim();
     if (!trimmed) return;
     await saveOnboardingName(trimmed);
-    router.push("/onboarding/persona");
+    router.replace("/(tabs)");
   };
 
   return (
