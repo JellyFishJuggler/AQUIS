@@ -619,7 +619,9 @@ def align6_main() -> None:
     track = gwl_track(gwl).merge(anchor[["Station", "District"]], on="Station", how="left")
     print(f"gwl track: {len(track):,} rows / {track['Station'].nunique():,} stations", flush=True)
 
-    rain = load_norm("rainfall").dropna(subset=["lat", "lon"])
+    rain = load_norm("rainfall")
+    if not rain.empty and {"lat", "lon"}.issubset(rain.columns):
+        rain = rain.dropna(subset=["lat", "lon"])
     if not rain.empty:
         ra = bin6(rain)
         assoc = load_assoc("rainfall")
@@ -630,6 +632,8 @@ def align6_main() -> None:
         track = track.merge(rj, left_on=["Station", "time"],
                             right_on=["Station", "bin"], how="left").drop(columns=["bin"])
         print(f"  rainfall: {len(rj):,} well-6h rows", flush=True)
+    else:
+        print("  [skip] rainfall: no normalized data", flush=True)
 
     for name, (col, radius) in NEAREST_SOURCES.items():
         src = load_norm(name)
@@ -651,6 +655,10 @@ def align6_main() -> None:
             track = track.merge(j, left_on=["Station", "time"],
                                 right_on=["Station", "bin"], how="left").drop(columns=["bin"])
             print(f"  {name}: {len(j):,} well-6h rows", flush=True)
+
+    for expected_col in ("rain", "temp", "humidity", "solar", "wind_speed", "pressure", "river_level", "canal_level"):
+        if expected_col not in track.columns:
+            track[expected_col] = np.nan
 
     track = track.sort_values(["Station", "time"]).reset_index(drop=True)
     out = config.ALIGNED / "table_6h.parquet"
@@ -861,10 +869,12 @@ def clim_build(tbl: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
         rain["doy"] = rain["date"].dt.dayofyear
         daily["district_rain"] = rain.drop(columns=["date"])
 
-    weather = (tr.dropna(subset=CLIM_WEATHER)
-                 .groupby(["Station", "doy"])[CLIM_WEATHER].mean().reset_index())
-    rc = (tr.dropna(subset=CLIM_RIVER_CANAL, how="all")
-            .groupby(["Station", "doy"])[CLIM_RIVER_CANAL].mean().reset_index())
+    present_weather = [c for c in CLIM_WEATHER if c in tr.columns]
+    weather = (tr.dropna(subset=present_weather, how="all")
+                 .groupby(["Station", "doy"])[present_weather].mean().reset_index()) if present_weather else pd.DataFrame()
+    present_rc = [c for c in CLIM_RIVER_CANAL if c in tr.columns]
+    rc = (tr.dropna(subset=present_rc, how="all")
+            .groupby(["Station", "doy"])[present_rc].mean().reset_index()) if present_rc else pd.DataFrame()
     out = weather if not weather.empty else pd.DataFrame()
     if not rc.empty:
         out = rc if out.empty else out.merge(rc, on=["Station", "doy"], how="outer")
