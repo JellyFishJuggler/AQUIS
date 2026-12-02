@@ -1,13 +1,13 @@
 [
   {
     "source": "gwl",
-    "rows": 2371733,
+    "rows": 2385130,
     "stations": 600,
     "districts": 37,
-    "dropped_by_caps": 13601,
+    "dropped_by_caps": 13693,
     "min": -999.999,
     "max": 1007.84,
-    "span": "2021-01-01..2026-11-17",
+    "span": "2021-01-01..2026-12-01",
     "discharge_gate1_only": false
   },
   {
