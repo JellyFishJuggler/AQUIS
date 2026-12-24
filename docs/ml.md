@@ -2051,19 +2051,19 @@ venv/bin/python -m pipelines.traj backtest     # honest backtest + calibration
 venv/bin/python -m pipelines.traj reliability  # reliability buckets + weights
 venv/bin/python -m pipelines.data nwic --retrain   # or run app directly on committed artifacts
 
-# run the live analysis dashboard
-venv/bin/streamlit run streamlit_app.py    # http://localhost:8501
+# run the live analysis dashboard (from repo root)
+streamlit run backend/streamlit_app.py        # http://localhost:8501
 
 # assistant
-ollama serve &  ollama pull llama3.2:3b
+ollama serve &  ollama pull qwen2.5-coder:1.5b
 
-# verify after edits
-venv/bin/python -m unittest discover -s tests -v
-venv/bin/python -m checks.gate_check
+# verify after edits (from repo root)
+python -m unittest discover ml/tests -v
+python -m ml.checks.gate_check
 ```
 
 ### 17.6 Deployment (Streamlit Cloud)
-Main file **`ml/streamlit_app.py`**, root `requirements.txt`, models force-committed
+Main file **`backend/streamlit_app.py`**, root `requirements.txt`, models force-committed
 (`.gitignore` keeps them; ignore `ml/data/features/`, `ml/data/aligned/*.csv`,
 `ml/*.log`). For full-stack: deploy Flask ML service (`:5000`) + Point
 `ML_SERVICE_URL` at it.
@@ -2331,12 +2331,11 @@ Cleaned 6-hourly NWIC GWL archive — the read-only source of truth: **~5.3M row
 
 ### Verification
 ```bash
-cd ml
-venv/bin/python -m unittest discover -s tests   # 177 tests (2 skipped)
-venv/bin/python -m checks.gate_check                   # baseline regression checks (GATE PASS 13/13)
+python -m unittest discover ml/tests
+python -m ml.checks.gate_check                   # baseline regression checks
 ```
 
-## 2. HTTP contract (live — `ml/api.py`, version 3.4.0)
+## 2. HTTP contract (live — `backend/api.py`, version 3.5.0)
 
 The Flask service runs on `:5000` and exposes:
 
@@ -2379,8 +2378,8 @@ Voice input is client-side (browser Web Speech API / on-device mobile STT) → t
 ## Service not running?
 
 ```bash
-cd ml && venv/bin/streamlit run streamlit_app.py  # Streamlit dashboard: http://localhost:8501
-cd ml && venv/bin/python -m api           # Flask API: http://localhost:5000
+streamlit run backend/streamlit_app.py  # Streamlit dashboard: http://localhost:8501
+python -m backend.api                   # Flask API: http://localhost:5000
 ```
 
 ## Legacy (deprecated)

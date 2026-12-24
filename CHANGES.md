@@ -137,3 +137,14 @@ Archive tag at pre-cleanup state: `archive/full-repo-2026-12`
 - `file docs/ml.md` / `hexdump -C` / mojibake grep (`â†'`, `â€"`, `â€“`): valid UTF-8, **no mojibake existed**.
 - `mobile/src/services/api/mocks/assistant.ts`: left untouched per rule not to modify `mobile/`.
 - `Readme.md`: remaining Gemini references will be replaced in Part 6 rewrite.
+
+---
+
+## Part 6 — Root README Rewrite
+
+### 1. Edited
+- `Readme.md`: rewritten as a concise one-page portfolio introduction with the 7 required sections in order, honest stride RMSE metrics, rejected baselines, repository layout, updated run commands, scope note, and screenshot TODO placeholder.
+- `docs/ml.md`: updated stale `cd ml && venv/bin/streamlit run streamlit_app.py`, `cd ml && venv/bin/python -m api`, `checks.gate_check`, and `unittest` commands to repo-root `backend/` and `ml/` paths.
+
+### 2. Screenshot / Runtime Check
+- `python -m streamlit --version`: `No module named streamlit` (application cannot be run on this host without dependencies; screenshot not captured/fabricated).
