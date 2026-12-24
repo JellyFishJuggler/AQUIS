@@ -102,3 +102,22 @@ Archive tag at pre-cleanup state: `archive/full-repo-2026-12`
 - Tracked files before Part 3: `316` (`git ls-files | wc -l`).
 - Tracked files after Part 3: `316` (no files untracked, no additional data files deleted, no Git history or objects modified).
 - Note: working tree has pre-existing unstaged deletions under `docs/*.pdf` and `paper/*` not caused by this phase; they were left unstaged and excluded from the Part 3 commit.
+
+---
+
+## Part 4 — Replace Gemini with Local Ollama
+
+### 1. Model Selection
+- `llama3.2:3b` is not installed locally.
+- Selected `qwen2.5-coder:1.5b` (986 MB), the smallest installed chat-capable Ollama model (`mannix/kokoro:82m` is TTS, not chat-capable).
+- Default model: `qwen2.5-coder:1.5b`, overridable via `AQUIS_OLLAMA_MODEL` (in `<repo>/.env` or environment).
+
+### 2. Edited
+- `backend/assistant.py`: removed `requests` and all Gemini REST config/transport (`GEMINI_API_BASE`, `DEFAULT_GEMINI_MODEL`, `gemini_key`, `gemini_model`, `gemini_status`, `_post`, `_parts`, `_extract_text`). Implemented `ollama_model()`, `ollama_host()`, `ollama_status()`, and `StationAssistant` using `ollama.Client(...).chat(...)` for both tool-grounded RAG and `_invoke_llm` single-shot fallback; `"llm": "ollama"`.
+- `backend/api.py`: switched `/health` probe from `gemini_status()` to `ollama_status()` (`"ollama"` key) and updated `/assistant/chat` docstrings/error hint.
+- `docs/ml.md`: replaced the Gemini live-update callout with the local Ollama callout (`qwen2.5-coder:1.5b`, override via `AQUIS_OLLAMA_MODEL`).
+- `Readme.md`: replaced `GEMINI_API_KEY` / `GEMINI_MODEL` rows in the environment-variable table with `AQUIS_OLLAMA_MODEL`.
+
+### 3. Verification & Failures
+- `python -m py_compile backend/assistant.py backend/api.py`: **PASS** (exit 0).
+- Live runtime test of `backend.assistant` / `ollama.Client().chat(...)`: **SKIPPED** (`pandas` and `ollama` Python packages are not installed in the host Python environment).

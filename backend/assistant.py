@@ -1,33 +1,33 @@
-"""AQUIS station-locked assistant (Gemini + tool-grounded RAG).
+"""AQUIS station-locked assistant (local Ollama + tool-grounded RAG).
 
 Adapted from ``ml/agent/data_assistant.py`` to the ml service:
   * data      -> ``data/aligned/table_6h.parquet`` (Station / time / gwl / District)
   * forecast  -> the pooled XGBoost 30-day change model (same engine served
-                  by the API, via ``serving.core.forward_forecast``)
+                  by the API, via ``backend.serving.core.forward_forecast``)
   * scope     -> one station, pinned (mentions/date refs are fetched on demand)
-  * model     -> Gemini REST API; default ``gemini-3.5-flash-lite``, override
-                  with ``GEMINI_MODEL``. Key from ``GEMINI_API_KEY`` in the repo
-                  ``.env`` (same read pattern as ``LULC_STATISTICS_API_KEY``).
+  * model     -> Local Ollama via ``ollama.Client().chat()``; default
+                  ``qwen2.5-coder:1.5b``, override with ``AQUIS_OLLAMA_MODEL``.
 
-Retrieval is deliberately small and local: Gemini uses function calling to
+Retrieval is deliberately small and local: Ollama uses tool calling (when
+supported by the model, falling back to single-shot grounded prompting) to
 invoke Python tools backed by the same deterministic core-ML helpers the API
 serves (station facts, forecast, district context, history, drivers, fleet
 recency). The final answer is phrased ONLY from those tool results, so the
-model never invents numbers. If Gemini is unavailable, callers can still use
+model never invents numbers. If Ollama is unavailable, callers can still use
 ``StationAssistant.facts`` directly.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
-import time
 from pathlib import Path
 
 import numpy as np
+import ollama
 import pandas as pd
-import requests
 
 REPO = Path(__file__).resolve().parents[1]
 _BASE = REPO / "ml"
@@ -65,37 +65,48 @@ def read_env(repo: Path) -> dict[str, str]:
     return env
 
 
-GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_OLLAMA_MODEL = "qwen2.5-coder:1.5b"
 
 
-def gemini_key() -> str:
-    """Gemini API key from repo .env first, then process environment."""
+def ollama_model() -> str:
     env = read_env(REPO)
-    return (env.get("GEMINI_API_KEY")
-            or os.environ.get("GEMINI_API_KEY")
-            or "").strip()
+    return (env.get("AQUIS_OLLAMA_MODEL")
+            or os.environ.get("AQUIS_OLLAMA_MODEL")
+            or DEFAULT_OLLAMA_MODEL).strip()
 
 
-def gemini_model() -> str:
+def ollama_host() -> str | None:
     env = read_env(REPO)
-    return (env.get("GEMINI_MODEL")
-            or os.environ.get("GEMINI_MODEL")
-            or DEFAULT_GEMINI_MODEL).strip()
+    val = (env.get("OLLAMA_HOST") or os.environ.get("OLLAMA_HOST") or "").strip()
+    return val or None
 
 
-def gemini_status() -> dict:
-    """Cheap, non-network status for /health (never spends a generation call)."""
-    key = gemini_key()
-    model = gemini_model()
-    ok = bool(key)
+def ollama_status() -> dict:
+    """Status probe for local Ollama server and configured model."""
+    model = ollama_model()
+    host = ollama_host()
+    try:
+        client = ollama.Client(host=host) if host else ollama.Client()
+        resp = client.list()
+        raw_models = resp.get("models", []) if isinstance(resp, dict) else getattr(resp, "models", [])
+        names = []
+        for m in raw_models:
+            name = m.get("model") or m.get("name") if isinstance(m, dict) else getattr(m, "model", None)
+            if name:
+                names.append(str(name))
+        ok = True
+        err = None
+    except Exception as e:  # noqa: BLE001 - probe must never raise
+        names = []
+        ok = False
+        err = f"{type(e).__name__}: {e}"
     return {
-        "server": ok,          # kept as an alias for older clients
-        "configured": ok,
+        "server": ok,
+        "configured": True,
         "available": ok,
         "model": model,
-        "models": [model] if ok else [],
-        "error": None if ok else "GEMINI_API_KEY missing in <repo>/.env",
+        "models": names,
+        "error": err,
     }
 
 
@@ -808,7 +819,7 @@ def _forecast_summary(station: str) -> dict | None:
 # Tool-grounded RAG helpers
 # ---------------------------------------------------------------------------
 def _json_safe(value):
-    """Make core-ML facts safe for Gemini's JSON functionResponse payload."""
+    """Make core-ML facts safe for JSON tool payloads."""
     if isinstance(value, dict):
         return {str(k): _json_safe(v) for k, v in value.items()}
     if isinstance(value, (list, tuple, set)):
@@ -923,72 +934,60 @@ class StationAssistant:
     """Answer questions about one pinned station from live AQUIS data."""
 
     def __init__(self, model: str | None = None, use_tools: bool = True):
-        self.model = model or gemini_model()
-        self.key = gemini_key()
+        self.model = model or ollama_model()
+        self.host = ollama_host()
         self.use_tools = bool(use_tools)
         self._llm = None
 
-    # -- Gemini REST transport ------------------------------------------------
-    def _post(self, payload: dict, timeout: int = 120) -> dict:
-        if not self.key:
-            raise RuntimeError(
-                "GEMINI_API_KEY missing in <repo>/.env — add a Gemini API key "
-                "to enable the assistant."
-            )
-        url = f"{GEMINI_API_BASE}/models/{self.model}:generateContent"
-        last_error: Exception | None = None
-        for attempt in range(3):
-            try:
-                r = requests.post(
-                    url, headers={"x-goog-api-key": self.key},
-                    json=payload, timeout=timeout,
-                )
-                if r.status_code in (429, 503) and attempt < 2:
-                    last_error = RuntimeError(f"Gemini HTTP {r.status_code}: {r.text[:160]}")
-                    time.sleep(2 ** attempt)
-                    continue
-                if r.status_code == 404:
-                    raise RuntimeError(
-                        f"Gemini model '{self.model}' is not available to this key "
-                        f"({r.text[:200]}). Set GEMINI_MODEL in <repo>/.env to a "
-                        "model listed by /v1beta/models."
-                    )
-                r.raise_for_status()
-                return r.json()
-            except requests.RequestException as e:
-                status = getattr(getattr(e, "response", None), "status_code", None)
-                last_error = e
-                if status in (429, 503) and attempt < 2:
-                    time.sleep(2 ** attempt)
-                    continue
-                break
-        raise RuntimeError(f"Gemini request failed after retries: {last_error}")
+    def _client(self) -> ollama.Client:
+        return ollama.Client(host=self.host) if self.host else ollama.Client()
 
     @staticmethod
-    def _parts(data: dict) -> list[dict]:
-        try:
-            parts = data["candidates"][0]["content"].get("parts", [])
-        except (KeyError, IndexError, TypeError):
-            return []
-        return [p for p in parts if isinstance(p, dict)]
+    def _msg_get(resp, key: str, default=None):
+        msg = resp.get("message") if isinstance(resp, dict) else getattr(resp, "message", None)
+        if msg is None:
+            return default
+        return msg.get(key, default) if isinstance(msg, dict) else getattr(msg, key, default)
 
-    @classmethod
-    def _extract_text(cls, data: dict) -> str:
-        return "".join(
-            p.get("text", "") for p in cls._parts(data) if p.get("text")
-        ).strip()
+    @staticmethod
+    def _ollama_tools() -> list[dict]:
+        def _lower_types(schema: dict) -> dict:
+            out = {}
+            for k, v in schema.items():
+                if k == "type" and isinstance(v, str):
+                    out[k] = v.lower()
+                elif isinstance(v, dict):
+                    out[k] = _lower_types(v)
+                else:
+                    out[k] = v
+            return out
+
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": t["name"],
+                    "description": t["description"],
+                    "parameters": _lower_types(t["parameters"]),
+                },
+            }
+            for t in _TOOL_SPECS
+        ]
 
     def _invoke_llm(self, prompt: str, system: str | None = None) -> str:
-        """Plain single-shot generation (fallback when tool mode is off/failed)."""
-        payload = {
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1200},
-        }
+        """Plain single-shot generation via local Ollama."""
+        messages: list[dict] = []
         if system:
-            payload["systemInstruction"] = {"parts": [{"text": system}]}
-        text = self._extract_text(self._post(payload))
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+        resp = self._client().chat(
+            model=self.model,
+            messages=messages,
+            options={"temperature": 0.2},
+        )
+        text = str(self._msg_get(resp, "content", "") or "").strip()
         if not text:
-            raise RuntimeError(f"Gemini returned an empty answer for model '{self.model}'.")
+            raise RuntimeError(f"Ollama returned an empty answer for model '{self.model}'.")
         return text
 
     def facts(self, station: str) -> dict:
@@ -1060,8 +1059,8 @@ class StationAssistant:
 
     def _rag_answer(self, question: str, station: str,
                     history: list[dict] | None = None) -> tuple[str, list[str]]:
-        """Two-step tool-grounded generation: Gemini calls core-ML tools, then
-        phrases the final answer using only the returned tool payloads."""
+        """Tool-grounded generation: Ollama calls core-ML tools, then phrases
+        the final answer using only the returned tool payloads."""
         system = (
             "You are the AQUIS groundwater advisory assistant. "
             "Answer ONLY from the data returned by the AQUIS tools. "
@@ -1078,34 +1077,39 @@ class StationAssistant:
                 role = "user" if msg.get("role") == "user" else "assistant"
                 user_lines.append(f"{role}: {msg.get('content', '')}")
             user_lines.append("If old numbers conflict with the tools, trust the tools.")
-        contents: list[dict] = [
-            {"role": "user", "parts": [{"text": "\n".join(user_lines)}]}
+        messages: list[dict] = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": "\n".join(user_lines)},
         ]
-        base = {
-            "systemInstruction": {"parts": [{"text": system}]},
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 1200},
-            "tools": [{"functionDeclarations": _TOOL_SPECS}],
-        }
-        payload = dict(base)
-        payload["contents"] = contents
-        payload["toolConfig"] = {"functionCallingConfig": {"mode": "ANY"}}
-        data = self._post(payload)
-        parts = self._parts(data)
+        tools = self._ollama_tools()
+        client = self._client()
         tools_used: list[str] = []
 
+        resp = client.chat(
+            model=self.model,
+            messages=messages,
+            tools=tools,
+            options={"temperature": 0.2},
+        )
         for _ in range(3):
-            calls = [p["functionCall"] for p in parts if p.get("functionCall")]
+            calls = self._msg_get(resp, "tool_calls") or []
             if not calls:
-                text = self._extract_text(data)
+                text = str(self._msg_get(resp, "content", "") or "").strip()
                 if text:
                     return text, tools_used
                 break
-            contents.append({"role": "model", "parts": parts})
-            responses = []
+            msg_obj = resp.get("message") if isinstance(resp, dict) else getattr(resp, "message", None)
+            messages.append(msg_obj if isinstance(msg_obj, dict) else {
+                "role": "assistant",
+                "content": str(self._msg_get(resp, "content", "") or ""),
+                "tool_calls": calls,
+            })
+            valid_names = {t["name"] for t in _TOOL_SPECS}
             for call in calls:
-                name = str(call.get("name") or "")
-                args = call.get("args") or {}
-                if name not in {t["name"] for t in _TOOL_SPECS}:
+                fn = call.get("function", {}) if isinstance(call, dict) else getattr(call, "function", None)
+                name = str((fn.get("name") if isinstance(fn, dict) else getattr(fn, "name", "")) or "")
+                args = (fn.get("arguments") if isinstance(fn, dict) else getattr(fn, "arguments", None)) or {}
+                if name not in valid_names:
                     result = {"error": f"unknown tool: {name}"}
                 else:
                     result = _run_tool(name, args, station, question, self)
@@ -1113,21 +1117,19 @@ class StationAssistant:
                 safe = _json_safe(result)
                 if not isinstance(safe, dict):
                     safe = {"result": safe}
-                responses.append({
-                    "functionResponse": {"name": name, "response": safe}
+                messages.append({
+                    "role": "tool",
+                    "content": json.dumps(safe),
                 })
-            # Gemini 3.x accepts only "user" / "model" roles; function responses
-            # are attached to a user turn (SDK does the same under the hood).
-            contents.append({"role": "user", "parts": responses})
-            final = dict(base)
-            final["contents"] = contents
-            final["toolConfig"] = {"functionCallingConfig": {"mode": "NONE"}}
-            data = self._post(final)
-            parts = self._parts(data)
+            resp = client.chat(
+                model=self.model,
+                messages=messages,
+                options={"temperature": 0.2},
+            )
 
-        text = self._extract_text(data)
+        text = str(self._msg_get(resp, "content", "") or "").strip()
         if not text:
-            raise RuntimeError("Gemini produced no answer from the tool results")
+            raise RuntimeError("Ollama produced no answer from the tool results")
         return text, tools_used
 
     def answer(self, question: str, station: str, history: list[dict] | None = None,
@@ -1150,7 +1152,7 @@ class StationAssistant:
                 answer, tools_used = self._rag_answer(question, station, history)
                 return {"answer": answer, "facts": facts, "station": station,
                         "mentions": mentions, "temporal": temporal,
-                        "tools_used": tools_used, "llm": "gemini"}
+                        "tools_used": tools_used, "llm": "ollama"}
             except Exception as e:  # noqa: BLE001 - deterministic prompt still works
                 rag_error = f"{type(e).__name__}: {e}"
 
@@ -1159,7 +1161,7 @@ class StationAssistant:
         answer = self._invoke_llm(prompt)
         out = {"answer": answer, "facts": facts, "station": station,
                "mentions": mentions, "temporal": temporal,
-               "tools_used": tools_used, "llm": "gemini"}
+               "tools_used": tools_used, "llm": "ollama"}
         if rag_error:
             out["rag_error"] = rag_error
         return out

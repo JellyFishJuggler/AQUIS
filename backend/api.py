@@ -2,7 +2,7 @@
 
 Endpoints (all JSON):
 
-    GET  /health               service + Gemini status + dataset recency
+    GET  /health               service + Ollama status + dataset recency
     GET  /stations             slug list (recency-sorted; filter by district/q)
     GET  /stations/<slug>      rich per-station facts (same object as chat "facts")
     GET  /stations/<slug>/series  6-hourly GWL + driver series for relation charts
@@ -27,7 +27,7 @@ Endpoints (all JSON):
                                (default 30, max 30; 4 points/day)
     GET  /forecast/<slug>      120-point 6-hourly trajectory (q05/q50/q95,
                                confidence_level, direction, evidence)
-     POST /assistant/chat       station-locked Gemini answer (tool-grounded RAG)
+     POST /assistant/chat       station-locked Ollama answer (tool-grounded RAG)
                                 (also GET with ?question=&station=&model= for browsers)
 
     Voice input needs no server endpoint: browsers transcribe in-page via the
@@ -67,7 +67,7 @@ _ROOT = _REPO / "ml"
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
-from backend.assistant import StationAssistant, get_df, gemini_status  # noqa: E402
+from backend.assistant import StationAssistant, get_df, ollama_status  # noqa: E402
 from ml.core.thresholds import (  # noqa: E402 - category/zone single source of truth
     ZONE_ORDER, worst_zone, zone_for_category,
 )
@@ -489,7 +489,7 @@ def index():
             "assistant_chat": "/assistant/chat",
         },
         "usage": {
-            "health": "GET /health — service, Gemini, dataset recency",
+            "health": "GET /health — service, Ollama, dataset recency",
             "stations": "GET /stations?district=&q=&limit=",
             "station_detail": "GET /stations/<slug> — per-station facts (no LLM)",
             "series": "GET /stations/<slug>/series?drivers=&from=&to=&limit= — 6h gwl+driver points",
@@ -510,10 +510,10 @@ def index():
 @app.get("/health")
 def health():
     try:
-        gemini = gemini_status()
+        ollama_info = ollama_status()
     except Exception:  # noqa: BLE001 - probe must never fail /health
-        gemini = {"configured": False, "server": False, "available": False,
-                  "model": None, "error": "probe failed"}
+        ollama_info = {"configured": False, "server": False, "available": False,
+                       "model": None, "error": "probe failed"}
     df = _data()
     last = pd.Timestamp(df["time"].max()) if "time" in df else None
     try:
@@ -527,7 +527,7 @@ def health():
         "version": VERSION,
         "stations": int(df["Station"].nunique()),
         "dataset_last": last.isoformat() if last is not None else None,
-        "gemini": gemini,
+        "ollama": ollama_info,
         "voice": {"mode": "client-side STT (Web Speech / on-device) → POST text to /assistant/chat"},
         "forecast_model": "trajectory (120x6h q05/q50/q95)",
         "forecast_backend": backend["backend"],
@@ -555,7 +555,7 @@ def list_stations():
 @app.get("/stations/<slug>")
 def station_detail(slug: str):
     """Rich per-station facts — the same object ``/assistant/chat`` returns
-    under ``"facts"``, without the LLM call (fast, works with Gemini down)."""
+    under ``"facts"``, without the LLM call (fast, works with Ollama down)."""
     hit = _resolve(slug)
     if not hit:
         return jsonify({"error": "station not found",
@@ -1195,7 +1195,7 @@ def forecast(slug: str):
 
 @app.route("/assistant/chat", methods=["GET", "POST"])
 def assistant_chat():
-    """Station-locked, tool-grounded Gemini answer.
+    """Station-locked, tool-grounded Ollama answer.
 
     POST (preferred): JSON ``{question, station?, model?, use_rag?}``.
     GET (browser-friendly): ``?question=...&station=...&model=...&use_rag=0``.
@@ -1237,7 +1237,7 @@ def assistant_chat():
     except Exception as e:  # noqa: BLE001 - surface a clean 503 for chat failures
         return jsonify({"error": "assistant failed",
                         "detail": f"{type(e).__name__}: {e}",
-                        "hint": "check GEMINI_API_KEY / GEMINI_MODEL in <repo>/.env"}), 503
+                        "hint": "check local Ollama server and AQUIS_OLLAMA_MODEL"}), 503
 
 
 def _install_underscore_aliases(flask_app):

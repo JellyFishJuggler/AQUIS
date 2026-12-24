@@ -243,8 +243,7 @@ Sources (manifest quality, association method, soil/LULC status). Legacy pages (
 | ML_SERVICE_URL | http://localhost:5000 | Python ML service URL (Flask api.py; proxy via Node gateway) |
 | ML_TIMEOUT_MS | 60000 | ML request timeout |
 | BACKEND_URL | http://localhost:3000 | Data/CSV paths used by some ML helper scripts |
-| GEMINI_API_KEY | — | Gemini API key for the assistant (root `.env`) |
-| GEMINI_MODEL | gemini-3.5-flash-lite | Assistant model override |
+| AQUIS_OLLAMA_MODEL | qwen2.5-coder:1.5b | Local Ollama assistant model override |
 | LULC_STATISTICS_API_KEY | — | ISRO Bhuvan LULC API key (Sources page) |
 
 ---
