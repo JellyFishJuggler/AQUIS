@@ -40,3 +40,53 @@ Archive tag at pre-cleanup state: `archive/full-repo-2026-12`
 - `ml/app_pages/map_view.py` and `ml/app_pages/data_quality.py`: actively routed by `ml/streamlit_app.py`.
 - `ml/app_pages/_data.py` and `ml/app_pages/_up_boundary.py`: imported by `map_view.py` and `data_quality.py`.
 - `mobile/` and `paper/`: untouched per project rules.
+
+---
+
+## Part 2 — Split `ml/` into `ml/` and `backend/`
+
+### 1. Moved
+| Source | Target |
+|---|---|
+| `ml/api.py` | `backend/api.py` |
+| `ml/streamlit_app.py` | `backend/streamlit_app.py` |
+| `ml/static/` | `backend/static/` |
+| `ml/serving/` | `backend/serving/` |
+| `ml/refresh/` | `backend/refresh/` |
+| `ml/core/assistant.py` | `backend/assistant.py` |
+| `ml/app_pages/` (`map_view.py`, `data_quality.py`, `_data.py`, `_up_boundary.py`) | `backend/app_pages/` |
+
+### 2. Created
+- `backend/__init__.py` (package marker; no root `__init__.py` or `pyproject.toml` added).
+
+### 3. Edited (Import & Path Migration)
+- `backend/api.py`: updated imports to `backend.assistant`, `backend.serving.*`, `ml.core.thresholds`; set `_REPO = parents[1]`, `_ROOT = _REPO / "ml"`.
+- `backend/assistant.py`: updated imports to `backend.serving.core`; set `REPO = parents[1]`, `_BASE = REPO / "ml"`.
+- `backend/streamlit_app.py`: updated `BACKEND_ROOT`, `REPO_ROOT`, `APP_PAGES` and `sys.path`.
+- `backend/serving/core.py`: updated `BASE` to `parents[2] / "ml"` and lazy imports to `backend.serving.engines`.
+- `backend/serving/engines.py`: updated `F` to `ml.pipelines.model`, `ROOT` to `parents[2] / "ml"`, lazy imports to `backend.serving.core` and `backend.refresh.refresh_data`.
+- `backend/serving/influence.py`: updated `ROOT` to `parents[2] / "ml"`.
+- `backend/refresh/refresh_core.py`: updated `ROOT` to `parents[2] / "ml"`.
+- `backend/refresh/refresh_data.py`: updated imports to `ml.core.hydrology`, `ml.pipelines.data`, `backend.refresh.refresh_core`; `ROOT` to `parents[2] / "ml"`.
+- `backend/refresh/refresh_engines.py`: updated imports to `backend.serving.*`, `backend.refresh.*`, `ml.pipelines.model`, `ml.pipelines.traj`; `ROOT` to `parents[2] / "ml"`.
+- `backend/refresh/refresh_service.py`: updated imports to `backend.refresh.*`, `backend.serving.engines`; `ROOT` to `parents[2] / "ml"`.
+- `backend/refresh/run_forecast.pyw`: updated `REPO`, `ROOT`, `sys.path`, and `backend.refresh.cli`.
+- `backend/app_pages/_data.py`: updated `REPO_ROOT = parents[2]`, `ML_ROOT = REPO_ROOT / "ml"`, and `sys.path`.
+- `backend/app_pages/_up_boundary.py`: updated `META` to `parents[2] / "ml" / "data" / "meta"`.
+- `backend/app_pages/map_view.py`: updated `backend.serving.influence` imports.
+- `ml/pipelines/model.py`: updated top-level imports to `ml.core.*`.
+- `ml/pipelines/data.py`: updated `import config` to `from ml import config`.
+- `ml/experiments/benchmark_2026.py`: updated `from ml.core.thresholds import ...`.
+
+### 4. Untouched
+- `ml/research/` (per Part 2 rules).
+- `ml/pipelines/model.py` (`diagnostics_main`, `fleet_backends`, `fleet_main`) and `ml/experiments/benchmark_2026.py` (`run`) lazy `serving.*` imports (left untouched to avoid `ml/` importing from `backend/`).
+- `ml/tests/` (deferred to Part 7 verification).
+
+### 5. Verification & Failures
+- `python -m py_compile ...` on all 17 edited Python files: **PASS** (exit 0).
+- `python -c "import backend.api"` and `python -c "import ml.pipelines.model"`: **FAIL** — `ModuleNotFoundError: No module named 'pandas'` (no Python virtualenv with third-party packages is installed on this host; per rules, no packages were installed).
+
+### 6. Unresolved Decisions
+- `NEEDS HUMAN DECISION: Keep or delete ml/research/ in a separate future cleanup.`
+- `NEEDS HUMAN DECISION: ml/pipelines/model.py (diagnostics_main, fleet_backends, fleet_main) and ml/experiments/benchmark_2026.py (run) contain lazy function-level imports of serving.core / serving.engines. Decide whether to move those entrypoints into backend/ or allow lazy imports from backend.serving.`

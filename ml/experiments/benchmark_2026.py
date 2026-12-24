@@ -60,7 +60,7 @@ import importlib  # noqa: E402
 
 F = importlib.import_module("pipelines.model")
 
-from core.thresholds import DECLINE_M, HIGH_DECLINE_M  # noqa: E402
+from ml.core.thresholds import DECLINE_M, HIGH_DECLINE_M  # noqa: E402
 
 ALIGNED = ROOT / "data" / "aligned" / "table_6h.parquet"
 FLEET_CSV = ROOT / "outputs" / "fleet_forecast.csv"

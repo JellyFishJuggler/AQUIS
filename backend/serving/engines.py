@@ -16,9 +16,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-F = importlib.import_module("pipelines.model")
+F = importlib.import_module("ml.pipelines.model")
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2] / "ml"
 ALIGNED = ROOT / "data" / "aligned" / "table_6h.parquet"
 OM = ROOT / "data" / "cfs" / "openmeteo_weather_daily.parquet"
 OM_META = ROOT / "data" / "meta" / "driver_climatology_meta.json"
@@ -282,7 +282,7 @@ def _load_xgb():
         return _XGB_CACHE
     import xgboost as xgb
     try:
-        from serving.core import forward_forecast
+        from backend.serving.core import forward_forecast
     except Exception:  # noqa: BLE001 - serving.core needs streamlit; optional here
         forward_forecast = None
     cfg = json.loads(TRAJ_CFG.read_text())
@@ -334,7 +334,7 @@ def xgb_trajectory_forecast(station: str) -> dict:
 
     hs = np.arange(1, MAX_H + 1, dtype=np.float32)
     if c["feature_mode"] == "future":
-        from refresh.refresh_data import _load_river_forecast, build_step_features
+        from backend.refresh.refresh_data import _load_river_forecast, build_step_features
         district = str(sta["District"].iloc[0])
         rfc = _load_river_forecast() if RFC.exists() else None
         X, _ = build_step_features(
@@ -460,7 +460,7 @@ def dl_trajectory_forecast(station: str) -> dict:
     station_row["stability"] = 0.7 if flips > int(0.25 * (MAX_H - 2)) else 1.0
 
     try:
-        from serving.core import forward_forecast
+        from backend.serving.core import forward_forecast
         ff = forward_forecast(station)
     except Exception:  # noqa: BLE001 - serving.core imports streamlit; optional here
         ff = None

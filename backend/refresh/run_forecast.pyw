@@ -29,7 +29,8 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parents[2]
+ROOT = REPO / "ml"
 LOG = ROOT / "data" / "refresh" / "run_forecast.log"
 
 
@@ -39,11 +40,11 @@ def _stamp() -> str:
 
 def main() -> int:
     LOG.parent.mkdir(parents=True, exist_ok=True)
-    os.chdir(ROOT)
-    # python puts the *script's* directory (refresh/) on sys.path, not ml/,
-    # so `import refresh.cli` would fail without this.
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
+    os.chdir(REPO)
+    # python puts the *script's* directory (backend/refresh/) on sys.path, not repo root,
+    # so `import backend.refresh.cli` would fail without this.
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
 
     # Open the log ourselves: under pythonw sys.stdout is None, so every
     # print() in refresh.cli would otherwise fail.
@@ -53,7 +54,7 @@ def main() -> int:
         print(f"[{_stamp()}] refresh start (pythonw, pid {os.getpid()})")
         code = 1
         try:
-            from refresh.cli import main as cli_main
+            from backend.refresh.cli import main as cli_main
 
             argv = sys.argv[1:] or ["forecast"]
             code = cli_main(argv) or 0

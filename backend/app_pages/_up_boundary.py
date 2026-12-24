@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-META = Path(__file__).resolve().parent / "data" / "meta"
+META = Path(__file__).resolve().parents[2] / "ml" / "data" / "meta"
 GEOJSON_PATH = META / "up_boundary.geojson"
 
 # (longitude, latitude) — closed ring, counter-clockwise from the NW corner.

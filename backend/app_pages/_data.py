@@ -28,8 +28,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-ML_ROOT = Path(__file__).resolve().parent.parent          # .../ml
-REPO_ROOT = ML_ROOT.parent                                # .../AQUIS
+REPO_ROOT = Path(__file__).resolve().parents[2]        # .../AQUIS
+ML_ROOT = REPO_ROOT / "ml"
 MODELS = ML_ROOT / "models"
 OUT = ML_ROOT / "outputs"
 DATA = ML_ROOT / "data"
@@ -42,10 +42,10 @@ REFRESH = DATA / "refresh"
 FORECASTS = REFRESH / "forecasts"
 FORECAST_ARCHIVE = REFRESH / "forecast_archive"
 
-# Make the package modules (pipelines.model, core.hydrology, ...) importable no
-# matter where streamlit is launched from.
-if str(ML_ROOT) not in sys.path:
-    sys.path.insert(0, str(ML_ROOT))
+# Make the package modules (ml.pipelines.model, ml.core.hydrology, backend.serving.core, ...)
+# importable no matter where streamlit is launched from.
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 
 # ---------------------------------------------------------------------------

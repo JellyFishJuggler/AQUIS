@@ -353,7 +353,7 @@ if _active and _active in set(layer_df["Station"].astype(str)):
 def _influence_station(name: str, top: int = 5) -> dict:
     """Read-only research artifact lookup (JSON only, never touches torch)."""
     try:
-        from serving import influence as I
+        from backend.serving import influence as I
         return I.station(name, top=top)
     except Exception:  # noqa: BLE001 - the page must never break on this
         return {"available": False, "reason": "loader_error"}
@@ -362,7 +362,7 @@ def _influence_station(name: str, top: int = 5) -> dict:
 @st.cache_data(ttl="10m", show_spinner=False)
 def _influence_meta() -> dict:
     try:
-        from serving import influence as I
+        from backend.serving import influence as I
         return I.meta()
     except Exception:  # noqa: BLE001
         return {"available": False, "reason": "loader_error"}

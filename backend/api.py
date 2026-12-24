@@ -62,18 +62,19 @@ from flask import Flask, jsonify, request
 from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
-_ROOT = Path(__file__).resolve().parent
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
+_REPO = Path(__file__).resolve().parents[1]
+_ROOT = _REPO / "ml"
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
 
-from core.assistant import StationAssistant, get_df, gemini_status  # noqa: E402
-from core.thresholds import (  # noqa: E402 - category/zone single source of truth
+from backend.assistant import StationAssistant, get_df, gemini_status  # noqa: E402
+from ml.core.thresholds import (  # noqa: E402 - category/zone single source of truth
     ZONE_ORDER, worst_zone, zone_for_category,
 )
-from serving.core import (  # noqa: E402
+from backend.serving.core import (  # noqa: E402
     active_trajectory_forecast, backend_status, traj_backend,
 )
-from serving import influence as _influence  # noqa: E402 - JSON-only, no torch
+from backend.serving import influence as _influence  # noqa: E402 - JSON-only, no torch
 
 VERSION = "3.5.0"
 
@@ -831,7 +832,7 @@ def list_districts():
                         "detail": "`limit` must be an integer"}), 400
     limit = max(1, min(limit, 200))
 
-    from core.assistant import _district_context
+    from backend.assistant import _district_context
     table_districts = {str(d).casefold(): str(d)
                        for d in _data()["District"].astype(str).unique()}
     items = []
@@ -897,7 +898,7 @@ def district_detail(name: str):
         return jsonify({"error": "district not found",
                         "detail": f"unknown district: {name}",
                         "available": sorted(table_districts.values())}), 404
-    from core.assistant import _district_context
+    from backend.assistant import _district_context
     try:
         ctx = _district_context(canon)
     except Exception as e:  # noqa: BLE001 - JSON-safe for the API client

@@ -26,7 +26,7 @@ else:
         return lambda fn: fn
     cache_resource = cache_data = _no_cache
 
-BASE = Path(__file__).resolve().parents[1]
+BASE = Path(__file__).resolve().parents[2] / "ml"
 DATA = BASE / "data"
 META = DATA / "meta"
 ALIGNED = DATA / "aligned"
@@ -314,7 +314,7 @@ def forward_forecast(station: str) -> dict:
     """Dispatch to the runtime-selected backend; XGB is the fallback path."""
     if forward_backend() == "dl":
         try:
-            from serving.engines import dl_forward_forecast
+            from backend.serving.engines import dl_forward_forecast
 
             out = dl_forward_forecast(station)
             if out:
@@ -415,7 +415,7 @@ def active_trajectory_forecast(station: str, *, allow_fallback: bool = False):
     requested = traj_backend()
     if requested == "dl":
         try:
-            from serving.engines import dl_trajectory_forecast
+            from backend.serving.engines import dl_trajectory_forecast
 
             return dl_trajectory_forecast(station)
         except Exception as e:  # noqa: BLE001 - surface, never hide
@@ -430,6 +430,6 @@ def active_trajectory_forecast(station: str, *, allow_fallback: bool = False):
                     "degraded": True,
                 }
             print("[traj_backend=dl] explicit allow_fallback -> xgb", file=sys.stderr)
-    from serving.engines import xgb_trajectory_forecast
+    from backend.serving.engines import xgb_trajectory_forecast
 
     return xgb_trajectory_forecast(station)

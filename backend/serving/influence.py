@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]          # ml/
+ROOT = Path(__file__).resolve().parents[2] / "ml"          # ml/
 OUT = ROOT / "outputs" / "gnn_influence"
 RUNTIME = ROOT / "data" / "refresh" / "runtime.json"
 

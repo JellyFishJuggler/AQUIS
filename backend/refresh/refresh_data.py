@@ -19,12 +19,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from core.hydrology import (API_TAUS, DEV_WINS, SLOPE_WINS, gwl_imputed_flag,
+from ml.core.hydrology import (API_TAUS, DEV_WINS, SLOPE_WINS, gwl_imputed_flag,
                             gwl_observed, gwl_trend_block, rain_memory_block)
-from pipelines.data import STAGES
-from refresh.refresh_core import atomic_write_json, atomic_write_parquet
+from ml.pipelines.data import STAGES
+from backend.refresh.refresh_core import atomic_write_json, atomic_write_parquet
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2] / "ml"
 # shared paths (former sources/features/future_drivers ROOT + climatology paths)
 CLIM_PATH = ROOT / "data" / "meta" / "driver_climatology.parquet"
 RAIN_CLIM_PATH = ROOT / "data" / "meta" / "district_rain_climatology.parquet"

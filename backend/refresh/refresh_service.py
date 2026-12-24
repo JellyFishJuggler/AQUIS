@@ -16,13 +16,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from refresh import refresh_core as core
-from refresh import refresh_data as data
-from refresh import refresh_engines as engines
-from refresh.refresh_core import (ConfigError, RefreshState, load_config,
+from backend.refresh import refresh_core as core
+from backend.refresh import refresh_data as data
+from backend.refresh import refresh_engines as engines
+from backend.refresh.refresh_core import (ConfigError, RefreshState, load_config,
                                   models_frozen, next_grid_due, refresh_lock)
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2] / "ml"
 sources = features = data
 inference = verification = model_update = backtest = engines
 publish = scheduler = pipeline = None  # set to this module at the end
@@ -118,7 +118,7 @@ def run_forecast_cycle(*, cfg=None, state=None, dry_run: bool = False,
 
 
 def _load_future_data() -> tuple:
-    from serving.engines import OM, CLIM, RAIN_CLIM
+    from backend.serving.engines import OM, CLIM, RAIN_CLIM
     om = pd.read_parquet(OM) if OM.exists() else None
     clim = pd.read_parquet(CLIM) if CLIM.exists() else None
     rc = pd.read_parquet(RAIN_CLIM) if RAIN_CLIM.exists() else None

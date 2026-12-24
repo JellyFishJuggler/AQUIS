@@ -12,16 +12,17 @@ from pathlib import Path
 
 import streamlit as st
 
-ML_ROOT = Path(__file__).resolve().parent
-APP_PAGES = ML_ROOT / "app_pages"
+BACKEND_ROOT = Path(__file__).resolve().parent
+REPO_ROOT = BACKEND_ROOT.parent
+APP_PAGES = BACKEND_ROOT / "app_pages"
 
 # `st.navigation` runs each page with `exec(code, module.__dict__)`, which does NOT
 # put the page's own directory on `sys.path` the way running a script directly
 # would. The pages import their shared helpers by flat name (`_data`,
-# `_hydro_metrics`), so both the ml root (for `pipelines.model`, `serving.core`, ...)
+# `_up_boundary`), so both the repo root (for `backend.serving.core`, `ml.pipelines.model`, ...)
 # and app_pages (for those helpers) must be importable before `page.run()`.
-# Order matters: app_pages first, so `_data` can never be shadowed by `ml/_data`.
-for _p in (APP_PAGES, ML_ROOT):
+# Order matters: app_pages first, so `_data` can never be shadowed.
+for _p in (APP_PAGES, REPO_ROOT):
     _s = str(_p)
     if _s in sys.path:
         sys.path.remove(_s)
@@ -39,7 +40,7 @@ st.sidebar.caption("Groundwater monitoring & forecasting")
 
 
 def _p(name: str, title: str, icon: str):
-    return st.Page(str(ML_ROOT / "app_pages" / name), title=title, icon=icon)
+    return st.Page(str(APP_PAGES / name), title=title, icon=icon)
 
 
 # Trimmed navigation: only the map and the data-source page are exposed.

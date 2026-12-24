@@ -21,15 +21,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-import serving.engines as engines
-from serving.core import active_trajectory_forecast, traj_backend
-from refresh import refresh_core as pubmod
-from refresh.refresh_core import (REFRESH_DIR, RefreshState, atomic_write_json,
+import backend.serving.engines as engines
+from backend.serving.core import active_trajectory_forecast, traj_backend
+from backend.refresh import refresh_core as pubmod
+from backend.refresh.refresh_core import (REFRESH_DIR, RefreshState, atomic_write_json,
                                   models_frozen, refresh_lock)
 
-F = importlib.import_module("pipelines.model")
-T = importlib.import_module("pipelines.traj")
-ROOT = Path(__file__).resolve().parent.parent
+F = importlib.import_module("ml.pipelines.model")
+T = importlib.import_module("ml.pipelines.traj")
+ROOT = Path(__file__).resolve().parents[2] / "ml"
 F_PATH_ROOT = ROOT   # former backtest alias
 
 # --- inference ---------------------------------------------------------------
@@ -487,7 +487,7 @@ def _anchors_feature(sta, anchor_t, mode: str, fnames: list[str],
     hist_d = hist.copy()
     hist_d["date"] = hist_d["time"].dt.normalize()
     if mode == "future":
-        from refresh.refresh_data import build_step_features
+        from backend.refresh.refresh_data import build_step_features
         om, clim, rcclim = future_data or (None, None, None)
         anc = float(hist_d["gwl"].dropna().iloc[-1])
         X, _ = build_step_features(

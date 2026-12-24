@@ -29,8 +29,8 @@ import numpy as np
 import pandas as pd
 import requests
 
-_BASE = Path(__file__).resolve().parents[1]
-REPO = _BASE.parent
+REPO = Path(__file__).resolve().parents[1]
+_BASE = REPO / "ml"
 
 STATION_COL = "Station"
 DISTRICT_COL = "District"
@@ -631,7 +631,7 @@ def _fleet_recency(days: int = 14) -> dict:
     (built once per TTL window on top of ``table_6h``).
     """
     try:
-        from serving.core import station_recency
+        from backend.serving.core import station_recency
 
         t = station_recency()
         counts = t.dt.normalize().value_counts().sort_index(ascending=False)
@@ -767,7 +767,7 @@ def _precautions(facts: dict) -> list[dict]:
 # Forecast (ml pooled 30-day model)
 # ---------------------------------------------------------------------------
 def _forecast_summary(station: str) -> dict | None:
-    from serving.core import forward_forecast, load_station_summary
+    from backend.serving.core import forward_forecast, load_station_summary
 
     fc = forward_forecast(station)
     if not fc:

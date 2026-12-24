@@ -19,7 +19,7 @@ from typing import Iterable
 
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2] / "ml"
 REFRESH_DIR = ROOT / "data" / "refresh"
 FEATURE_MODES = ("flat", "future")
 
