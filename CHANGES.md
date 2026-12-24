@@ -148,3 +148,25 @@ Archive tag at pre-cleanup state: `archive/full-repo-2026-12`
 
 ### 2. Screenshot / Runtime Check
 - `python -m streamlit --version`: `No module named streamlit` (application cannot be run on this host without dependencies; screenshot not captured/fabricated).
+
+---
+
+## Part 7 — Final Verification Summary
+
+### 1. Summary of All Unresolved Decisions
+1. `NEEDS HUMAN DECISION: Keep or delete ml/research/ in a separate future cleanup.`
+2. `NEEDS HUMAN DECISION: ml/pipelines/model.py (diagnostics_main, fleet_backends, fleet_main) and ml/experiments/benchmark_2026.py (run) contain lazy function-level imports of serving.core / serving.engines. Decide whether to move those entrypoints into backend/ or allow lazy imports from backend.serving.`
+3. `NEEDS HUMAN DECISION: qwen2.5-coder:1.5b (986 MB) was selected as the smallest installed chat-capable Ollama model because llama3.2:3b is not installed; confirm whether to keep qwen2.5-coder:1.5b or switch default to dolphin-phi:2.7b (1.6 GB) / qwen2.5:3b (1.9 GB).`
+4. `NEEDS HUMAN DECISION: Re-run Part 7 Python import, Flask route, Streamlit, gate_check, and unittest verification in an environment with project dependencies (pandas, joblib, flask, streamlit, ollama, etc.) installed.`
+
+### 2. Part 7 Verification Commands & Results
+- `python -c "import backend.api"` → **FAIL**: `ModuleNotFoundError: No module named 'pandas'`
+- `python -c "import ml.pipelines.model"` → **FAIL**: `ModuleNotFoundError: No module named 'joblib'`
+- `python -c "from ml.core.hydrology import rain_memory_block"` (note: `build_hydro_features` does not exist in `ml/core/hydrology.py`; actual exported functions include `api_alpha`, `api_series`, `rain_memory_block`, `theil_sen_trailing`, `gwl_observed`, `gwl_imputed_flag`, `gwl_trend_block`) → **FAIL**: `ModuleNotFoundError: No module named 'pandas'`
+- `python -c "from backend.api import app; print('routes:', [str(r) for r in app.url_map.iter_rules()])"` → **FAIL**: `ModuleNotFoundError: No module named 'pandas'`
+- `python -c "import backend.streamlit_app"` → **FAIL**: `ModuleNotFoundError: No module named 'streamlit'`
+- `python -m ml.checks.gate_check` → **FAIL**: `ModuleNotFoundError: No module named 'pandas'`
+- `python -m unittest discover ml/tests` → **FAIL**: `Ran 26 tests in 0.001s — FAILED (errors=21, skipped=5)` (`ModuleNotFoundError: No module named 'pandas'` across test modules)
+- `git ls-files | wc -l` → `316`
+- `du -sh .git` → `446M`
+- Deleted-reference grep (`scratch_assoc\|scratch_exp\|diagnostics_phase\|claude_paper_context\|gemini-3.5-flash-lite\|GEMINI_API_KEY`): 8 remaining historical/untouched references (`docs/analysis/phase2_cleaning_report.md:5`, `docs/analysis/phase3a_gate_report.md:64`, `ml/checks/gate_check.py:31` comment, `ml/docs/ML_MODULE_GUIDE.md:323,540,611`, `ml/experiments/diagnosis/2026-10-08_association_ablation/summary.json:153`, `mobile/src/services/api/mocks/assistant.ts:125`). Zero references to `claude_paper_context` or `gemini-3.5-flash-lite`.
