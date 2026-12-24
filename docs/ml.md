@@ -21,10 +21,10 @@ actual implemented code and produced artifacts — not a generic design.
 station-locked LLM assistant.
 
 **Live today:**
-- Streamlit dashboard - `ml/streamlit_app.py` (port 8501) - Map + Sources & limits routed; other page modules remain on disk
-- Headless Flask ML API — `ml/api.py` (port 5000) — `/`, `/health`, `/stations`, `/forecast/<slug>`, `/assistant/chat`
+- Streamlit dashboard - `backend/streamlit_app.py` (port 8501) - Map + Sources & limits routed
+- Headless Flask ML API — `backend/api.py` (port 5000) — `/`, `/health`, `/stations`, `/forecast/<slug>`, `/assistant/chat`
 - Node.js Express API — `back-end/` (port 3000), proxying `/ml/*` to the Flask service via `mlGateway.js`
-- Refresh daemon — `ml/refresh/` — 6-hourly fetch→inference→publish grid on `{01,07,13,19}:00 IST` (see `ml/README.md` "Refresh pipeline")
+- Refresh daemon — `backend/refresh/` — 6-hourly fetch→inference→publish grid on `{01,07,13,19}:00 IST` (see `ml/README.md` "Refresh pipeline")
 
 > **Assistant update (live):** Assistant uses a local Ollama model (default: qwen2.5-coder:1.5b). Override via `AQUIS_OLLAMA_MODEL`.
 
@@ -59,13 +59,12 @@ station-locked LLM assistant.
                │
      ┌─────────┴───────────────────────────────────────────────────────────────┐
      ▼                                                                          ▼
-Streamlit app (ml/streamlit_app.py, :8501)                                        Express API (:3000)
-4 pages: Assistant (default) · Correlation · Forecast · Sources          /stations /telemetry /assessments
-(Overview/Drivers/Stations/Model/Fleet deactivated;                    /trends /ml-data /data-quality
- Verification page exists but unwired)                                      
+Streamlit app (backend/streamlit_app.py, :8501)                                   Express API (:3000)
+2 pages: Map · Sources & limits                                       /stations /telemetry /assessments
+                                                                      /trends /ml-data /data-quality
      │                                                                  │
      └────────── ML client (React/Next or mobile) ◄──────────────────────┘
-                   ↵ ml/api.py (:5000) Flask: /health /stations /forecast/<slug> /assistant/chat
+                   ↵ backend/api.py (:5000) Flask: /health /stations /forecast/<slug> /assistant/chat
 ```
 
 **Production data flow** (repo README): NWDP Telemetry API + CGWB Assessment
@@ -786,28 +785,24 @@ Available in `ml/outputs/`:
 
 ## 12. Streamlit app — live features & purpose
 
-`ml/streamlit_app.py` (port 8501), Map + Sources & limits via `st.navigation` (other page modules on disk):
+`backend/streamlit_app.py` (port 8501), routing two pages via `st.navigation`:
 
 | Page | File | Purpose / content |
 |---|---|---|
-| **Assistant** | `app_pages/assistant.py` | Station-pinned chat (default page); instant-facts panel works even if Ollama is down; Ollama status probe |
-| **Correlation** | `app_pages/correlation.py` | Driver×metric×mode pickers, recharge-lag curve (GWL vs rainfall), static-feature (soil/LULC) vs GWL summary |
-| **Forecast** | `app_pages/forecast.py` | Single dark-theme trajectory v2 card: 120 genuine 6-hourly points, observed tail, "Forecast starts" boundary, bright q05/q95 band (no dot markers), direction banner, 6 metric cards, freshness caption |
-| **Sources** | `app_pages/data_sources.py` | Per-source manifest quality (rows/stations/districts/dropped), empty-source table, static hydrogeology (soil/LULC status), association method + radius |
-| **Verification** *(not in nav)* | `app_pages/verification.py` | Realised-forecast quality from `data/refresh/verification_summary.json` + sign-accuracy ledger; wire into `streamlit_app.py` to enable |
+| **Map** | `backend/app_pages/map_view.py` | Interactive UP station map, district/station selection, and 30-day forecast/GNN influence view |
+| **Sources & limits** | `backend/app_pages/data_quality.py` | Data sources, manifest quality, coverage limits, and static hydrogeology status |
 
-> The legacy explorer pages (Overview, Drivers, Stations, Model, Fleet) were
-> **removed** from `app_pages/`; their pipeline outputs (`fleet_forecast.csv`,
-> `model_metrics.csv`, honest/ablation/diagnostics) are still produced by the
-> merged pipeline modules and served through `serving/core.py` loaders, the Flask API and
-> the assistant facts.
+> Legacy explorer and unrouted pages were removed from `app_pages/`; their
+> pipeline outputs (`fleet_forecast.csv`, `model_metrics.csv`,
+> honest/ablation/diagnostics) are still produced by the pipeline modules and
+> served through `backend/serving/core.py` loaders, the Flask API, and the
+> assistant facts.
 
 ---
 
 ## 13. Chatbot — flow, inputs, outputs, prompt
 
-Implemented in `ml/core/assistant.py` (class `StationAssistant`), page
-`app_pages/assistant.py`.
+Implemented in `backend/assistant.py` (class `StationAssistant`), served via `/assistant/chat`.
 
 **Design principle:** station-locked, deterministic facts only — the LLM phrases
 precomputed numbers and never invents values.

@@ -121,3 +121,19 @@ Archive tag at pre-cleanup state: `archive/full-repo-2026-12`
 ### 3. Verification & Failures
 - `python -m py_compile backend/assistant.py backend/api.py`: **PASS** (exit 0).
 - Live runtime test of `backend.assistant` / `ollama.Client().chat(...)`: **SKIPPED** (`pandas` and `ollama` Python packages are not installed in the host Python environment).
+
+---
+
+## Part 5 — Documentation Fixes
+
+### 1. Edited
+- `docs/ml.md`: updated **Live today**, §1 diagram, §12 Streamlit routing table (listed only `backend/app_pages/map_view.py` and `backend/app_pages/data_quality.py`, matching `backend/streamlit_app.py`), and §13 (`backend/assistant.py`).
+- `ml/README.md`: replaced obsolete Gemini/`GEMINI_API_KEY`/`GEMINI_MODEL` assistant configuration with local Ollama (`AQUIS_OLLAMA_MODEL=qwen2.5-coder:1.5b`) and `backend/assistant.py`.
+- `backend/static/assistant.html`: updated UI labels, default model (`qwen2.5-coder:1.5b`), and `/health` probe field (`h.ollama` / `available`) from Gemini to Ollama.
+- `backend/static/forecast.html`: updated link label to `Assistant (Ollama)`.
+
+### 2. Checks
+- `Suggested GitHub PR Description`: 0 occurrences found in repository.
+- `file docs/ml.md` / `hexdump -C` / mojibake grep (`â†'`, `â€"`, `â€“`): valid UTF-8, **no mojibake existed**.
+- `mobile/src/services/api/mocks/assistant.ts`: left untouched per rule not to modify `mobile/`.
+- `Readme.md`: remaining Gemini references will be replaced in Part 6 rewrite.
