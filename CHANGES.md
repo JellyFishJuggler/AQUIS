@@ -90,3 +90,15 @@ Archive tag at pre-cleanup state: `archive/full-repo-2026-12`
 ### 6. Unresolved Decisions
 - `NEEDS HUMAN DECISION: Keep or delete ml/research/ in a separate future cleanup.`
 - `NEEDS HUMAN DECISION: ml/pipelines/model.py (diagnostics_main, fleet_backends, fleet_main) and ml/experiments/benchmark_2026.py (run) contain lazy function-level imports of serving.core / serving.engines. Decide whether to move those entrypoints into backend/ or allow lazy imports from backend.serving.`
+
+---
+
+## Part 3 — `.gitignore` and Large File Cleanup
+
+### 1. Edited
+- `.gitignore`: appended 14 ignore patterns for `ml/data/` (`selected/*.done`, `scratch_*`, `cfs/`, `soil/`, `aligned/*.parquet`, `processed/*.parquet`, `meta/assoc_*.csv`, `meta/district_rain_climatology.parquet`, `meta/driver_climatology*.parquet`) and `ml/outputs/` (`diagnostics_*`, `*.html`, `predictions_*.parquet`, `traj_backtest_rows*.parquet`, `**/*.parquet`).
+
+### 2. Tracking & History
+- Tracked files before Part 3: `316` (`git ls-files | wc -l`).
+- Tracked files after Part 3: `316` (no files untracked, no additional data files deleted, no Git history or objects modified).
+- Note: working tree has pre-existing unstaged deletions under `docs/*.pdf` and `paper/*` not caused by this phase; they were left unstaged and excluded from the Part 3 commit.
