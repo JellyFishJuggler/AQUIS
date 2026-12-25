@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from refresh import refresh_engines, refresh_service
+from backend.refresh import refresh_engines, refresh_service
 from backend.refresh.refresh_core import RefreshConfig, RefreshState, models_frozen
 inference = model_update = verification = refresh_engines
 pipeline = scheduler = refresh_service

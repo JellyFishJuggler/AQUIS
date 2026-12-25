@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from refresh import refresh_core, refresh_engines, refresh_service
+from backend.refresh import refresh_core, refresh_engines, refresh_service
 config = publish = state = refresh_core
 verification = refresh_engines
 scheduler = refresh_service
@@ -186,7 +186,7 @@ class TestSchedulerDrift(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        from refresh import refresh_service as scheduler, refresh_core as state
+        from backend.refresh import refresh_service as scheduler, refresh_core as state
         self.sched = scheduler
         self.sup = self.tmp / "verification_summary.json"
         self.old_path = verification.VERIF_SUMMARY

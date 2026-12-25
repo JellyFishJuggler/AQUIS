@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from refresh import refresh_core
+from backend.refresh import refresh_core
 config = state = publish = refresh_core
 from ml.tests._helpers import has
 

@@ -36,7 +36,7 @@ SCHEMA = {
 class TestModelDlParity(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.m = importlib.import_module("serving.engines")
+        cls.m = importlib.import_module("backend.serving.engines")
         cls.fc = cls.m.dl_forward_forecast("ASHADHA PRATHMIK VIDYALAYA")
 
     def test_schema_and_finiteness(self):
