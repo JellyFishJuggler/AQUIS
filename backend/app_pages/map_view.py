@@ -344,10 +344,7 @@ with s2:
         st.session_state["focus_station"] = manual
         st.caption(f"Focus set to **{manual}**.")
 
-_active = st.session_state.get("focus_station")
-if _active and _active in set(layer_df["Station"].astype(str)):
-    _row = layer_df[layer_df["Station"] == _active].iloc[0]
-    _render_influence(_active, str(_row.get("District", "") or ""))
+# GNN influence panel removed — ml/research/gnn track deleted during cleanup
 
 @st.cache_data(ttl="10m", show_spinner=False)
 def _influence_station(name: str, top: int = 5) -> dict:
