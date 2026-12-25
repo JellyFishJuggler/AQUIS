@@ -13,7 +13,7 @@ import unittest
 
 import numpy as np
 
-from tests._helpers import has
+from ml.tests._helpers import has
 
 STATION = "ASHADHA PRATHMIK VIDYALAYA"
 DL_READY = all(has(p) for p in (

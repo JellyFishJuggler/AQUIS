@@ -10,7 +10,7 @@ import json
 import unittest
 from pathlib import Path
 
-from tests._helpers import has
+from ml.tests._helpers import has
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = ROOT / "data" / "refresh" / "runtime.json"

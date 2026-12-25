@@ -3,7 +3,7 @@
 import unittest
 from datetime import datetime, timezone, timedelta
 
-from refresh.refresh_core import RefreshConfig, next_grid_due
+from backend.refresh.refresh_core import RefreshConfig, next_grid_due
 
 
 class TestGridDue(unittest.TestCase):

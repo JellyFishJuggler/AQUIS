@@ -5,7 +5,7 @@ import unittest
 import pandas as pd
 import numpy as np
 
-from tests._helpers import ROOT, has
+from ml.tests._helpers import ROOT, has
 
 
 @unittest.skipUnless(has("serving/core.py") and has("models/xgb_multihorizon.joblib"),

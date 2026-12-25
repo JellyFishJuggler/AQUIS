@@ -105,3 +105,23 @@ ml/tests
 ml/models/research/
 ml/outputs/gnn_influence/folds/runs/
 ml/outputs/gnn_influence/*.log
+
+# Large data & output artifacts
+ml/data/selected/*.done
+ml/data/scratch_*
+ml/data/cfs/
+ml/data/soil/
+ml/data/aligned/*.parquet
+ml/data/processed/*.parquet
+ml/data/meta/assoc_*.csv
+ml/data/meta/district_rain_climatology.parquet
+ml/data/meta/driver_climatology*.parquet
+ml/outputs/diagnostics_*
+ml/outputs/*.html
+ml/outputs/predictions_*.parquet
+ml/outputs/traj_backtest_rows*.parquet
+ml/outputs/**/*.parquet
+
+.agents/
+.opencode/
+.claude/

@@ -26,11 +26,11 @@ from sklearn.linear_model import RidgeCV
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from core.hydrology import (API_TAUS, DEV_WINS, gwl_imputed_flag, gwl_observed,
+from ml.core.hydrology import (API_TAUS, DEV_WINS, gwl_imputed_flag, gwl_observed,
                             gwl_trend_block, rain_memory_block)
-from core.static_loaders import (SOIL_COLS, EXTRACTION_COLS, LULC_COLS, load_soil,
+from ml.core.static_loaders import (SOIL_COLS, EXTRACTION_COLS, LULC_COLS, load_soil,
                                  load_extraction, load_lulc, extraction_year_grid)
-from core.thresholds import DECLINE_M, category
+from ml.core.thresholds import DECLINE_M, category
 
 ROOT = Path(__file__).resolve().parents[1]
 ALIGNED = ROOT / "data" / "aligned" / "table_6h.parquet"

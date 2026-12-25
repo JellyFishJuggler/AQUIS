@@ -8,7 +8,7 @@ available only when it is explicitly requested or opted into per call.
 import json
 import unittest
 
-from tests._helpers import has
+from ml.tests._helpers import has
 
 ROOT_RUNTIME = "data/refresh/runtime.json"
 READY = all(has(p) for p in ("serving/core.py", "serving/engines.py", ROOT_RUNTIME))

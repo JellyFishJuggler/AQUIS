@@ -2,7 +2,7 @@
 
 import unittest
 
-from tests._helpers import has
+from ml.tests._helpers import has
 
 
 @unittest.skipUnless(has("api.py") and has("data/aligned/table_6h.parquet"),

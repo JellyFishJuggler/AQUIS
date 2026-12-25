@@ -36,7 +36,7 @@ for _p in (ROOT, REPO):          # config + ml.data.raw.nwic when run as a scrip
 
 from ml.data.raw import nwic as nwic_mod  # noqa: E402
 from ml.data.raw.nwic import _get, _parse_ts, normalize_records  # noqa: E402
-import config  # noqa: E402
+from ml import config  # noqa: E402
 
 R = 6371.0
 STEP = pd.Timedelta("6h")

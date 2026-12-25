@@ -17,11 +17,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from refresh import refresh_engines, refresh_service
-from refresh.refresh_core import RefreshConfig, RefreshState, models_frozen
+from backend.refresh import refresh_engines, refresh_service
+from backend.refresh.refresh_core import RefreshConfig, RefreshState, models_frozen
 inference = model_update = verification = refresh_engines
 pipeline = scheduler = refresh_service
-from tests._helpers import has
+from ml.tests._helpers import has
 
 NOW = datetime(2026, 9, 10, 6, 0, tzinfo=timezone.utc)
 
@@ -153,7 +153,7 @@ class TestModelFreeze(unittest.TestCase):
                                       self.NOW))
 
     def test_validate_rejects_malformed_freeze(self):
-        from refresh.refresh_core import ConfigError
+        from backend.refresh.refresh_core import ConfigError
         with self.assertRaises(ConfigError):
             RefreshConfig(models_frozen_until="not-a-date").validate()
 
