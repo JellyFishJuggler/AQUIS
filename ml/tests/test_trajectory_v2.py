@@ -18,7 +18,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from tests._helpers import has
+from ml.tests._helpers import has
 
 MODELS = all(has(f"models/traj_xgb_{q}.json") for q in ("q05", "q50", "q95")) and has(
     "models/traj_config.json") and has("models/traj_calibration.json") and has(

@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 
 from core.hydrology import API_TAUS, STEP_H, api_alpha, rain_memory_block
-from tests._helpers import has
+from ml.tests._helpers import has
 
 N_HIST = 200
 ANCHOR = pd.Timestamp("2026-09-05 00:00:00")
@@ -148,7 +148,7 @@ class TestServingRainObsProvenance(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from refresh.refresh_data import (build_step_features,
+        from backend.refresh.refresh_data import (build_step_features,
                                             future_weather_matrix,
                                             _rain_memory_steps)
         cls.hist = _driver_fixture()

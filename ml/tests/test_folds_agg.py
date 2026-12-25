@@ -12,7 +12,7 @@ import unittest
 
 import numpy as np
 
-from research.gnn import folds as F
+from ml.research.gnn import folds as F
 
 
 def _run(fold: int, seed: int, arch: str, g_scale: float,

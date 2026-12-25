@@ -4,7 +4,7 @@ import unittest
 
 import pandas as pd
 
-from tests._helpers import ROOT, has
+from ml.tests._helpers import ROOT, has
 
 
 @unittest.skipUnless(has("outputs/predictions_2026.parquet"), "predictions missing")

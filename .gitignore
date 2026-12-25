@@ -121,3 +121,6 @@ ml/outputs/*.html
 ml/outputs/predictions_*.parquet
 ml/outputs/traj_backtest_rows*.parquet
 ml/outputs/**/*.parquet
+
+.agents/
+.opencode/

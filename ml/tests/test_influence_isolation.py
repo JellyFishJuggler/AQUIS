@@ -17,7 +17,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from tests._helpers import has
+from ml.tests._helpers import has
 
 ML = Path(__file__).resolve().parents[1]          # ml/
 
@@ -65,7 +65,7 @@ class TestTrainingWriteGuard(unittest.TestCase):
         target = ML / "models" / "_guard_should_not_exist.pt"
         if target.exists():                            # pragma: no cover
             target.unlink()
-        r = _run("from research.gnn.train import main; import sys; "
+        r = _run("from ml.research.gnn.train import main; import sys; "
                  "sys.argv = ['x', '--out', 'models/_guard_should_not_exist.pt']; "
                  "main()")
         self.assertNotEqual(r.returncode, 0)
@@ -95,7 +95,7 @@ class TestRuntimeUntouched(unittest.TestCase):
         self.assertEqual(before, after)
 
     def test_research_artifacts_live_under_outputs(self):
-        from research.gnn import influence as R
+        from ml.research.gnn import influence as R
         self.assertEqual(R.OUT.parent.name, "outputs")
         self.assertEqual(R.RESEARCH.name, "research")
         self.assertEqual(R.RESEARCH.parent.name, "models")

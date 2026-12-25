@@ -6,7 +6,7 @@ api.py (alert zones) so a threshold edit cannot silently change one side.
 
 import unittest
 
-from tests._helpers import has
+from ml.tests._helpers import has
 
 
 @unittest.skipUnless(has("core/thresholds.py"), "core.thresholds module missing")

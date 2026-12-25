@@ -25,9 +25,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from refresh.refresh_data import (RiverForecastIndex, build_step_features,
+from backend.refresh.refresh_data import (RiverForecastIndex, build_step_features,
                                   future_weather_matrix)
-from tests._helpers import has
+from ml.tests._helpers import has
 
 NUM_COLS = [
     "gwl", "lag1", "lag4", "lag8", "lag28", "lag120",

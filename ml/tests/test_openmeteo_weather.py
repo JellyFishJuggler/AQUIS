@@ -12,7 +12,7 @@ import json
 
 import pandas as pd
 
-from tests._helpers import ROOT, has
+from ml.tests._helpers import ROOT, has
 
 REQ = ("data/cfs/openmeteo_weather_daily.parquet",
        "data/meta/openmeteo_meta.json")

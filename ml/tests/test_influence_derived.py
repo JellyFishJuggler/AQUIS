@@ -13,8 +13,8 @@ import unittest
 
 import numpy as np
 
-from research.gnn import data as D
-from research.gnn.influence import (LAG_COLS, ROLL_SPEC, feature_audit,
+from ml.research.gnn import data as D
+from ml.research.gnn.influence import (LAG_COLS, ROLL_SPEC, feature_audit,
                                     roll_delta, window_features)
 
 

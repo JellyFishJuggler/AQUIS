@@ -2,7 +2,7 @@
 
 import unittest
 
-from tests._helpers import ROOT, has
+from ml.tests._helpers import ROOT, has
 
 
 @unittest.skipUnless(has("models/quantile_calibration.json"), "calibration missing")

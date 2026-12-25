@@ -25,7 +25,7 @@ from refresh import refresh_core, refresh_engines, refresh_service
 config = publish = state = refresh_core
 verification = refresh_engines
 scheduler = refresh_service
-from tests._helpers import has
+from ml.tests._helpers import has
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -156,7 +156,7 @@ class TestVerification(unittest.TestCase):
         publish.publish_forecasts([fresh], engine="e", model_version="v2",
                                   model_trained_at=None, keep_staging=False)
         verification.verify_forecasts(min_generation_age_s=0)
-        from refresh.refresh_engines import VERIF_LEDGER
+        from backend.refresh.refresh_engines import VERIF_LEDGER
         ledger = verification._load_ledger()
         summary = verification.build_summary(ledger)
         self.assertIn("30d", summary["windows"])

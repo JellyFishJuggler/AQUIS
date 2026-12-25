@@ -18,7 +18,7 @@ import pandas as pd
 
 from refresh import refresh_core
 config = state = publish = refresh_core
-from tests._helpers import has
+from ml.tests._helpers import has
 
 REFRESH_DIR = config.REFRESH_DIR
 STATE_FILE = state.state_path()

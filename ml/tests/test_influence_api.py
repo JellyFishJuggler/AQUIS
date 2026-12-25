@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests._helpers import has
+from ml.tests._helpers import has
 
 CAVEAT = ("Experimental. Shows model sensitivity between stations, not proven "
           "causation. Pumping and local geology are not observed.")
