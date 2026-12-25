@@ -26,7 +26,7 @@ station-locked LLM assistant.
 - Node.js Express API — `back-end/` (port 3000), proxying `/ml/*` to the Flask service via `mlGateway.js`
 - Refresh daemon — `backend/refresh/` — 6-hourly fetch→inference→publish grid on `{01,07,13,19}:00 IST` (see `ml/README.md` "Refresh pipeline")
 
-> **Assistant update (live):** Assistant uses a local Ollama model (default: qwen2.5-coder:1.5b). Override via `AQUIS_OLLAMA_MODEL`.
+> **Assistant update (live):** Assistant uses a local Ollama model (default: qwen2.5:3b). Override via `AQUIS_OLLAMA_MODEL`.
 
 ---
 ---
@@ -2055,7 +2055,7 @@ venv/bin/python -m pipelines.data nwic --retrain   # or run app directly on comm
 streamlit run backend/streamlit_app.py        # http://localhost:8501
 
 # assistant
-ollama serve &  ollama pull qwen2.5-coder:1.5b
+ollama serve &  ollama pull qwen2.5:3b
 
 # verify after edits (from repo root)
 python -m unittest discover ml/tests -v

@@ -6,7 +6,7 @@ Adapted from ``ml/agent/data_assistant.py`` to the ml service:
                   by the API, via ``backend.serving.core.forward_forecast``)
   * scope     -> one station, pinned (mentions/date refs are fetched on demand)
   * model     -> Local Ollama via ``ollama.Client().chat()``; default
-                  ``qwen2.5-coder:1.5b``, override with ``AQUIS_OLLAMA_MODEL``.
+                  ``qwen2.5:3b``, override with ``AQUIS_OLLAMA_MODEL``.
 
 Retrieval is deliberately small and local: Ollama uses tool calling (when
 supported by the model, falling back to single-shot grounded prompting) to
@@ -65,7 +65,7 @@ def read_env(repo: Path) -> dict[str, str]:
     return env
 
 
-DEFAULT_OLLAMA_MODEL = "qwen2.5-coder:1.5b"
+DEFAULT_OLLAMA_MODEL = "qwen2.5:3b"
 
 
 def ollama_model() -> str:

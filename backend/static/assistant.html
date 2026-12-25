@@ -217,7 +217,7 @@
     stationName: "",
     district: "",
     busy: false,
-    model: "qwen2.5-coder:1.5b"
+    model: "qwen2.5:3b"
   };
 
   const SUGGESTIONS = [
@@ -280,7 +280,7 @@
       const h = await getJSON("/health");
       const gm = h.ollama || {};
 
-      state.model = gm.model || "qwen2.5-coder:1.5b";
+      state.model = gm.model || "qwen2.5:3b";
       const ready = !!gm.available;
 
       const lastTs = h.dataset_last ? new Date(h.dataset_last) : null;

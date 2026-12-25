@@ -136,7 +136,7 @@ instant facts panel works even when Ollama is unavailable.
 Set in the repo root `.env` (optional):
 
 ```bash
-AQUIS_OLLAMA_MODEL=qwen2.5-coder:1.5b    # optional override
+AQUIS_OLLAMA_MODEL=qwen2.5:3b    # optional override
 ```
 
 `backend/assistant.py` = logic (served via the `/assistant/chat` endpoint).
