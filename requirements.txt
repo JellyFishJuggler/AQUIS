@@ -19,4 +19,4 @@ joblib
 torch
 streamlit
 plotly
-gunicorn
+gunicornollama
