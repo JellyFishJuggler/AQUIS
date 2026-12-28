@@ -6,7 +6,7 @@ AQUIS is an Uttar Pradesh groundwater telemetry forecasting project built on 6-h
 
 ## 2. The ML contribution
 
-- **Leakage-safe validation:** target-time purge across split boundaries, non-overlap 30-day stride evaluation, and effective sample size ($N_{\text{eff}}$) adjusted for autocorrelation (ACF).
+- **Leakage-safe validation:** target-time purge across split boundaries, non-overlap 30-day stride evaluation, and effective sample size (`eff-N`) adjusted for autocorrelation (ACF).
 - **Pooled multi-horizon forecasting:** 30-day change prediction (`anchor + delta`) with calibrated quantile intervals (`q05`/`q50`/`q95`).
 - **Automated quality & regression gating:** spike/regime-shift filtering paired with a 13-check gate (`python -m ml.checks.gate_check`).
 
@@ -29,14 +29,15 @@ Quantile coverage on stride: 0.908 (median half-width 1.025 m).
 ```text
 AQUIS/
 ├── ml/       # ML training pipeline, feature engineering, models, checks, data, and outputs
-├── backend/  # Flask API, serving engines, Streamlit dashboard, and Ollama assistant (refresh daemon removed in tone-down)
-├── mobile/   # Mobile application client
+├── backend/  # Flask API, serving engines, Streamlit dashboard, and Ollama assistant
+├── mobile/   # Expo React Native mobile client
+├── design/   # Figma UI mockup frames and technical documentation PDF
 └── docs/     # System specification, API contracts, and archived analysis reports
 ```
 
 ## 6. How to run
 
-From the repository root:
+From the repository root (with dependencies installed from `requirements.txt`):
 
 ```bash
 # Flask API (http://localhost:5000)
@@ -46,25 +47,29 @@ python -m backend.api
 streamlit run backend/streamlit_app.py
 
 # Verification checks
-python -m unittest discover ml/tests
+python -m unittest discover -s ml/tests -t .
 python -m ml.checks.gate_check
 ```
 
-> Screenshot: see docs/screenshots/ (TODO: capture after running)
+> **Assistant note:** `/assistant/chat` uses a local Ollama instance (default `qwen2.5:3b`; override with `AQUIS_OLLAMA_MODEL`).
 
 ## 7. UI Design
 
-Design frames from Figma (not live app captures):
+Design frames from Figma *(not live app captures — click any frame to expand)*:
 
-![Design frame 1](design/frames1.png)
-![Design frame 2](design/frames2.png)
-![Design frame 3](design/frames3.png)
-![Design frame 4](design/frames4.png)
-![Design frame 5](design/frames5.png)
-![Design frame 6](design/frames6.png)
-![Design frame 7](design/frames7.png)
-
-Full mockup documentation: [AQUIS_Technical_Documentation.pdf](design/AQUIS_Technical_Documentation.pdf)
+<table style="vertical-align: top;">
+  <tr style="vertical-align: top;">
+    <td align="center" valign="top" width="25%"><a href="design/frames1.png"><img src="design/frames1.png" alt="Station Forecast & KPIs" width="220"/></a></td>
+    <td align="center" valign="top" width="25%"><a href="design/frames2.png"><img src="design/frames2.png" alt="Forecast Trends & District Ranking" width="220"/></a></td>
+    <td align="center" valign="top" width="25%"><a href="design/frames3.png"><img src="design/frames3.png" alt="Water Level Status" width="220"/></a></td>
+    <td align="center" valign="top" width="25%"><a href="design/frames4.png"><img src="design/frames4.png" alt="Uttar Pradesh Map View" width="220"/></a></td>
+  </tr>
+  <tr style="vertical-align: top;">
+    <td align="center" valign="top" width="25%"><a href="design/frames5.png"><img src="design/frames5.png" alt="Hydrology & Driver Trends" width="220"/></a></td>
+    <td align="center" valign="top" width="25%"><a href="design/frames6.png"><img src="design/frames6.png" alt="Fact-Grounded Assistant Chat" width="220"/></a></td>
+    <td align="center" valign="top" width="25%"><a href="design/frames7.png"><img src="design/frames7.png" alt="Station Detail View" width="220"/></a></td>
+  </tr>
+</table>
 
 ## 8. Note on scope
 
