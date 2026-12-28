@@ -170,3 +170,17 @@ Archive tag at pre-cleanup state: `archive/full-repo-2026-12`
 - `git ls-files | wc -l` → `316`
 - `du -sh .git` → `446M`
 - Deleted-reference grep (`scratch_assoc\|scratch_exp\|diagnostics_phase\|claude_paper_context\|gemini-3.5-flash-lite\|GEMINI_API_KEY`): 8 remaining historical/untouched references (`docs/analysis/phase2_cleaning_report.md:5`, `docs/analysis/phase3a_gate_report.md:64`, `ml/checks/gate_check.py:31` comment, `ml/docs/ML_MODULE_GUIDE.md:323,540,611`, `ml/experiments/diagnosis/2026-10-08_association_ablation/summary.json:153`, `mobile/src/services/api/mocks/assistant.ts:125`). Zero references to `claude_paper_context` or `gemini-3.5-flash-lite`.
+
+---
+
+## Tone-down (2026-12-28)
+
+Removed non-story branches from `main` to reduce complexity. Tests after each
+tier: 231/184 → 209/162 → 209/162 → 156/90 → 139/78 → 135/74 → 130/73
+(pass/skipped).
+
+- `f1a765b` chore: remove dead /influence/* endpoints and GNN artifacts — GNN research track did not ship; endpoints were gated off and unused by mobile.
+- `f9690c4` chore: remove gated-off soil/LULC static loaders — soil features were gated off (`ENABLE_SOIL_FEATURES=False`), LULC never merged; extraction loader kept.
+- `afba02e` chore: remove refresh daemon scaffolding; keep serving feature builder — daemon (schedule/lock/journal/retrain) deleted; `build_step_features` extracted to `backend/serving/features.py` for serving parity.
+- `880781a` chore: remove DL trajectory track (evaluated, not promoted); serve XGB trajectory — GRU evaluated, not promoted (`dl_beats_xgb_all_horizons=false`); `/forecast/<slug>` now serves XGBoost trajectory (verified identical response shape).
+- `ca8dafb` chore: remove OpenMeteo forecast feed fetcher (climatology fallback serves) — fetcher + cache removed; serving falls back to climatology.

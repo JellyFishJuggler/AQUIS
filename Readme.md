@@ -29,7 +29,7 @@ Quantile coverage on stride: 0.908 (median half-width 1.025 m).
 ```text
 AQUIS/
 ├── ml/       # ML training pipeline, feature engineering, models, checks, data, and outputs
-├── backend/  # Flask API, serving engines, refresh service, Streamlit dashboard, and Ollama assistant
+├── backend/  # Flask API, serving engines, Streamlit dashboard, and Ollama assistant (refresh daemon removed in tone-down)
 ├── mobile/   # Mobile application client
 └── docs/     # System specification, API contracts, and archived analysis reports
 ```

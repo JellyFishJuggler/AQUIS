@@ -24,7 +24,7 @@ station-locked LLM assistant.
 - Streamlit dashboard - `backend/streamlit_app.py` (port 8501) - Map + Sources & limits routed
 - Headless Flask ML API — `backend/api.py` (port 5000) — `/`, `/health`, `/stations`, `/forecast/<slug>`, `/assistant/chat`
 - Node.js Express API — `back-end/` (port 3000), proxying `/ml/*` to the Flask service via `mlGateway.js`
-- Refresh daemon — `backend/refresh/` — 6-hourly fetch→inference→publish grid on `{01,07,13,19}:00 IST` (see `ml/README.md` "Refresh pipeline")
+- Refresh daemon — **removed in the tone-down** (was: 6-hourly fetch→inference→publish grid). Fleet forecasts serve from the last published snapshot until the batch pipeline is re-run; the serving feature builder lives in `backend/serving/features.py`.
 
 > **Assistant update (live):** Assistant uses a local Ollama model (default: qwen2.5:3b). Override via `AQUIS_OLLAMA_MODEL`.
 
@@ -220,8 +220,8 @@ kernel is warmed up before the anchor. A caller whose `fnames` omit these column
 > **Gated/experimental features** (fetched, shown in app, but disabled in the
 > shipped model — see §6 note and README items 6–9): `sand_0_30`, `silt_0_30`,
 > `clay_0_30`, `bdod_0_30`, `sand_60_100`, `silt_60_100`, `clay_60_100`,
-> `bdod_60_100` (ISRIC SoilGrids v2, `ENABLE_SOIL_FEATURES = False`),
-> `lulc_*_pct` (9 class shares, ISRO Bhuvan 50K, kept out via comment),
+> `bdod_60_100` (ISRIC SoilGrids v2; **loaders removed in the tone-down** — soil features were gated off and redundant with station ordinals),
+> `lulc_*_pct` (9 class shares, ISRO Bhuvan 50K; **removed in the tone-down**, never merged),
 > `rain_exp_30d` (`ENABLE_RAIN_EXP = False`), CGWB extraction
 > `ann_gw_draft_mcm` / `stage_of_development_pct` (merged when available).
 
@@ -541,35 +541,17 @@ coverage 0.908 · half-width median 1.025 / p90 2.575 · eff-N 6,635 · lag1 ACF
 trajectory 30d 2.106 (promoted) · +30d calibrated coverage 0.90.
 (the recursive-model checks skip — the `backtest_6h_*` artifacts were removed.)
 
-### 6.5 Deep-learning models (quantile GRU) — the served engines
+### 6.5 Deep-learning models (quantile GRU) — evaluated, not promoted; removed
 
-Both surfaces are now **served by pooled PyTorch quantile-GRU models** (`serving/engines.py`,
-dispatched via `serving.core.forward_forecast` / `serving.core.active_trajectory_forecast`;
-backend flags in `data/refresh/runtime.json`). XGBoost stays as an automatic
-fallback/benchmark. Architecture = sequence GRU encoder + N pinball quantile heads
-(q05/q50/q95), inputs z-scored, outputs sorted so `q05 ≤ q50 ≤ q95`.
+The pooled PyTorch quantile-GRU models (§6.5 surfaces a/b) were **evaluated
+and not promoted**; the DL code and artifacts were removed in the tone-down
+and the results below are archived. Serving is XGBoost only
+(`serving/engines.py` `xgb_trajectory_forecast`, dispatched via
+`serving.core.active_trajectory_forecast` / `forward_forecast`). The 2026 DL
+win was narrow and horizon-dependent: `dl_beats_xgb_all_horizons = false`
+(DL not better at h6/h12, better at h48–h720), `dl_beats_xgb_30d = true`.
 
-**Surface (a) — trajectory DL** (`pipelines.traj train_dl` → `models/traj_dl.pt`,
-`traj_dl_config.json`):
-- Anchor-centric: one history window per `(station, t)` anchor is encoded **once**,
-  then each observed `(h, delta)` pair is scored by horizon-conditioned heads (no
-  `5.9M × 120` sequence matrix materialised).
-- Sequence = last **120** observed 6-h rows on the station's own axis, left-zero-padded
-  + masked when history < 120. Features = the 30 `NUM_COLS`.
-- `nn.GRU(hidden=64)` + LayerNorm + horizon-conditioned MLP heads; AdamW lr 2e-3,
-  weight-decay 1e-4, ReduceLROnPlateau (factor 0.5, patience 2), up to 40 epochs.
-- Same frames/target/split as `pipelines.traj train` (inherits the per-anchor+horizon
-  target-time purge).
-
-**Surface (b) — pooled 30-day DL** (`pipelines.traj train_pooled_dl` → `models/pooled_dl.pt`,
-`pooled_dl_config.json`):
-- Daily GRU (last 6-h slot per station-day), `window_w=60`, `hidden=32`, 39-col
-  dense+seasonal frame (GWL slopes/devs, `rain_api*`, `*_obs*`), 3 quantile heads,
-  `MAX_EPOCHS 60 / patience 8 / batch 2048 / lr 1e-3`, **3-seed ensemble**
-  `{42, 840, 2056}` (seed-mean), `widen_k = 1.1`.
-- Split identical to `pipelines.model train` (train < 2025-10-01, val Oct–Dec 2025, test 2026).
-
-**Honest evidence:**
+**Honest evidence (archived; artifact files removed with the code):**
 
 | Surface | Artifact | Result |
 |---|---|---|
@@ -578,9 +560,8 @@ fallback/benchmark. Architecture = sequence GRU encoder + N pinball quantile hea
 | (a) per-horizon | `outputs/traj_paired_ci_dl_vs_xgb.json` | 2,000 station-bootstrap resamples: DL not better at h6 (1.012) / h12 (1.003); beats XGB at h48 (0.962), h360 (0.985), **h720 (0.990 [0.972, 0.996])**; `dl_beats_xgb_all_horizons = false`, `dl_beats_xgb_30d = true` |
 
 **Caveat:** the win is a 2026-only signal and short horizons remain XGB's edge, so
-the promotion gate stays conservative. Serving parity is guarded by
-`tests/test_model_dl_parity.py`, `test_trajectory_backend_parity.py`,
-`test_trajectory_dispatch.py`.
+the promotion gate stayed conservative.
+
 
 ### 6.6 Other algorithms evaluated (SARIMA, GPR) — rejected
 
@@ -789,7 +770,7 @@ Available in `ml/outputs/`:
 
 | Page | File | Purpose / content |
 |---|---|---|
-| **Map** | `backend/app_pages/map_view.py` | Interactive UP station map, district/station selection, and 30-day forecast/GNN influence view |
+| **Map** | `backend/app_pages/map_view.py` | Interactive UP station map, district/station selection, and 30-day forecast view |
 | **Sources & limits** | `backend/app_pages/data_quality.py` | Data sources, manifest quality, coverage limits, and static hydrogeology status |
 
 > Legacy explorer and unrouted pages were removed from `app_pages/`; their
@@ -902,20 +883,18 @@ ml/
 ├─ core/
 │  ├─ hydrology.py               rain memory / GWL trend blocks (shared batch + serving)
 │  ├─ thresholds.py              category + alert-zone single source of truth
-│  ├─ static_loaders.py          static soil / CGWB extraction / LULC loaders
+│  ├─ static_loaders.py          CGWB extraction loader (soil/LULC loaders removed in tone-down)
 │  └─ assistant.py               StationAssistant facts + prompt + Ollama client (Qwen)
 ├─ serving/
 │  ├─ core.py                    artifact/data loaders, label maps, runtime backend dispatch
-│  └─ engines.py                 XGB + quantile-GRU trajectory/forward engines
+│  └─ engines.py                 XGBoost trajectory engine
 ├─ pipelines/
 │  ├─ data.py                    ingest/align stages + source fetchers + batch CLI dispatcher
 │  │                            (probe, select, fetch, normalize, align, align6, climatology,
-│  │                             soil, lulc, nwic, cwc_forecast)
+│  │                             nwic, cwc_forecast)
 │  ├─ model.py                   features, correlate, train, evaluate + pooled experiments
 │  │                            (features6h, ablate, quantile, diagnostics, fleet)
-│  ├─ traj.py                    trajectory datasets/XGB backtest/reliability/CI + CLI
-│  ├─ traj_dl.py                 trajectory + pooled quantile GRU trainers
-│  └─ openmeteo_weather.py       Open-Meteo daily weather (365d history + 16d forecast)
+│  ├─ traj.py                    trajectory datasets/XGB backtest/reliability + CLI
 ├─ checks/
 │  └─ gate_check.py              13-check regression gate (latest GATE PASS 13/13)
 ├─ experiments/                  rolling benchmark + P0 honesty suite + baselines
@@ -923,18 +902,17 @@ ml/
 │  ├─ validation/                spatial_cv.py, overlap.py, residual_acf.py,
 │  │                            spatial_residual.py, _spatial_folds.py
 │  └─ baselines/                 arima_compare.py, arima_xgb_combine.py
-├─ refresh/                      operational refresh package + run_forecast.{cmd,pyw}
 ├─ tests/                        stdlib unittest (data-gated, no pytest)
 ├─ docs/ML_MODULE_GUIDE.md       end-to-end module guide
 ├─ README.md                     module doc + decisions log
 ├─ data/processed/common.parquet cleaned 6-hourly GWL archive (source of truth)
-├─ data/selected|raw|aligned|meta|features|soil   intermediate + meta dirs
+├─ data/selected|raw|aligned|meta|features   intermediate + meta dirs
 ├─ models/*.joblib + *.json      xgb/linear/q05/q50/q95 + feature_config/quantile_calibration/model_metadata
 └─ outputs/*.csv|json|parquet    evaluation, fleet, diagnostics, predictions
 ```
 
 Root-level `pipeline_data.py`, `pipeline_model.py`, `pipeline_traj.py`,
-`pipeline_traj_dl.py`, `openmeteo_weather.py`, `gate_check.py`, and
+`gate_check.py`, and
 `benchmark_2026.py` are compatibility shims for the documented old entry
 points.
 
@@ -1278,7 +1256,7 @@ dashboard** (`streamlit_app.py`, the current live analysis surface).
 | F17 | Feature importance | which inputs matter | gain vs \|coef\| | `feature_importance.csv` / `feature_coefficients.csv` | ranked features | no (eval data) | horizontal bar chart |
 | F18 | Station assistant chat | plain-language Q&A | station + question (+history) | `StationAssistant.answer()` (facts→prompt→Ollama) | `{answer, facts, station}` | **yes (LLM + model)** | chat UI + facts panel |
 | F19 | Sources/provenance | data quality per source | (auto) | `manifest.json`, config SOURCES | rows/st/dropped per source | no | tables + captions |
-| F20 | Soil/LULC context | static hydrogeology | station | `_soil.load_soil()`, `_lulc.load_lulc()` | soil texture %, LULC class top-4 % | no (gated) | expander caption |
+| F20 | Soil/LULC context | static hydrogeology | station | (removed in tone-down; was gated off) | soil texture %, LULC class top-4 % | no (removed) | — |
 
 ---
 
@@ -1780,23 +1758,22 @@ model, created_at). Streamlit keeps `<6` turns in `st.session_state.as_messages`
 | `streamlit_app.py` | Streamlit entry (4 pages + Verification, unwired) | `st.navigation(…)` |
 | `app_pages/*.py` | Map + Sources & limits pages, unrouted page modules, and shared helpers | page scripts, `_data.py`, `_charts.py` |
 | `config.py` | sources/radii/coverage/caps/paths | `SOURCES`, `FULL26_*`, `RAIN/WEATHER/RIVER/CANAL_RADIUS_KM`, `MAX_RAIN_MM_H` |
-| `pipelines/data.py` | ingest/align + static/source fetchers + CLI | `probe_main`, `select_main`, `fetch_main`, `normalize_main`, `align_main`, `align6_main`, `climatology_main`, `soil_main`, `lulc_main`, `nwic_refresh`, `cwc_fetch_forecast` |
+| `pipelines/data.py` | ingest/align + static/source fetchers + CLI | `probe_main`, `select_main`, `fetch_main`, `normalize_main`, `align_main`, `align6_main`, `climatology_main`, `nwic_refresh`, `cwc_fetch_forecast` |
 | `pipelines/model.py` | features/target/train/evaluate + experiments | `build`, `build_full`, `split`, `train_main`, `evaluate_main`, `features6h_main`, `ablate_main`, `quantile_main`, `diagnostics_main`, `fleet_main` |
-| `pipelines/openmeteo_weather.py` | Open-Meteo daily weather (365d history + 16d forecast) | → `data/cfs/openmeteo_weather_daily.parquet` |
 | `pipelines.traj datasets` | trajectory v2 feature frames | → `data/features_traj/` |
 | `pipelines.traj train` | trajectory multi-horizon quantile XGBoost | → `models/traj_xgb_*.json`, `traj_config.json` |
 | `pipelines.traj backtest` | honest trajectory backtest + calibration | → `traj_backtest_*.json/csv`, `traj_calibration.json` |
 | `pipelines.traj reliability` | reliability buckets + evidence weights | → `models/traj_reliability.json` |
-| `serving/core.py` | runtime backend dispatch + artifact/data loaders | `active_trajectory_forecast`, `forward_forecast`, `backend_status`, `dl_probe`, `load_table_6h` |
-| `serving/engines.py` | XGB + GRU trajectory/forward engines (Forecast page + `/forecast/<slug>`) | `xgb_trajectory_forecast`, `dl_trajectory_forecast`, `dl_forward_forecast`, `clear_caches` |
+| `serving/core.py` | artifact/data loaders + backend selection (XGBoost) | `active_trajectory_forecast`, `forward_forecast`, `backend_status`, `load_table_6h` |
+| `serving/engines.py` | XGBoost trajectory engine (Forecast page + `/forecast/<slug>`) | `xgb_trajectory_forecast`, `clear_caches` |
 | `api.py` | Flask HTTP API v3.4.0 | `/health`, `/stations`, `/series`, `/forecast/<slug>`, `/assistant/chat`, `/districts`, `/fleet/*`, `/alerts` |
 | `app_pages/_charts.py` / `app_pages/_data.py` | forecast chart helpers / read-only artifact loaders | page helpers |
-| `refresh/` | fetch -> features -> inference -> publish daemon + retrain gate | `refresh_core.py` (config/state/schedule/publish), `refresh_data.py` (sources/features/future drivers), `refresh_engines.py` (inference/verification/backtest/model update), `refresh_service.py` (pipeline/scheduler/CLI), `cli.py` |
+| `serving/features.py` | future-step feature builder (extracted from the removed refresh daemon) | `build_step_features`, `future_weather_matrix`, `RiverForecastIndex`, `_load_river_forecast` |
 | `core/assistant.py` | chatbot | `StationAssistant.facts/answer`, `_build_prompt`, `_forecast_summary`, `ollama_status`, `ollama_model`, `_clean_series`, `_series_stats` |
-| `core/static_loaders.py` | static soil / CGWB extraction / LULC loaders | `load_soil`, `load_extraction`, `load_lulc`, `SOIL_COLS`, `EXTRACTION_COLS`, `LULC_COLS` |
+| `core/static_loaders.py` | CGWB extraction loader (soil/LULC loaders removed in tone-down) | `load_extraction`, `extraction_year_grid`, `EXTRACTION_COLS` |
 | `experiments/validation/*.py` | honest suite | `spatial_cv.py`, `overlap.py`, `residual_acf.py`, `spatial_residual.py` |
 | `checks/gate_check.py` | 13-check regression gate (latest GATE PASS 13/13) | `check(name, ok, detail)` |
-| `tests/` | stdlib unittest, 209 tests (data-gated) | `test_trajectory_v2.py`, `test_refresh_*.py`, `test_verification.py`, `test_api.py`, … |
+| `tests/` | stdlib unittest, 130 tests (data-gated) | `test_trajectory_v2.py`, `test_refresh_future.py`, `test_hydro_rain_obs.py`, `test_api.py`, … |
 | `README.md` | docs | — |
 
 ### 11.2 `back-end/` (Express) `[LIVE]`
@@ -2216,7 +2193,7 @@ skipped windows.
 | F17 importance | Impact | ditto | load_importance/coefs | xgb/ridge | kind | ranked |
 | F18 assistant | Assistant | `POST /ml/assistant/chat` | `postAssistantChat`→`assistantChat` | LLM+pooled | question/station | answer+facts |
 | F19 sources | Sources | `GET /ml/live/models`, `/ml-data/*` | manifest/mlData | none | — | per-source quality |
-| F20 soil/LULC | Sources/Detail | (artifacts) | load_soil/load_lulc | gated | station/district | texture/classes |
+| F20 soil/LULC | Sources/Detail | (artifacts) | (removed in tone-down) | removed | station/district | texture/classes |
 
 ---
 
@@ -2300,7 +2277,7 @@ Cleaned 6-hourly NWIC GWL archive — the read-only source of truth: **~5.3M row
 ### `models/` (trained artifacts)
 | File | Produced by | Contents |
 |---|---|---|
-| `traj_xgb_{q05,q50,q95}.json`, `traj_config.json` | `pipelines.traj train` (offline) / `refresh/refresh_engines.py` (scheduled refit) | trajectory v2 direct multi-horizon quantile XGBoost (120×6h) |
+| `traj_xgb_{q05,q50,q95}.json`, `traj_config.json` | `pipelines.traj train` (offline) | trajectory v2 direct multi-horizon quantile XGBoost (120×6h) |
 | `traj_calibration.json` | `pipelines.traj backtest` | per-horizon widening to 90% coverage |
 | `traj_reliability.json` | `pipelines.traj reliability` | bucket rules + evidence weights for confidence |
 | `xgb_multihorizon.joblib`, `linear_multihorizon.joblib` | `pipelines.model train` | pooled 30-day XGBoost + Ridge (delta target) |
@@ -2396,7 +2373,8 @@ The previous DB-driven Python endpoints — `POST /forecast/:stationId`, `POST /
 # Trajectory v2 — genuine 6-hourly groundwater forecast (ML-only spec)
 
 Status: **implemented, validated and promoted** (2026-09-10). The production Forecast page +
-`refresh` daemon + `/forecast/<slug>` API all serve the trajectory engine (see
+`/forecast/<slug>` API serve the trajectory engine (the refresh daemon was removed in the
+tone-down; see
 `ml/README.md` and the model card in §5.1.1/§6.5).
 
 ## Objective (as commissioned)
@@ -2434,7 +2412,7 @@ Build a *genuine* 6-hourly groundwater-level forecast trajectory for the next 30
 | Honest backtest | `pipelines.traj backtest [n_stations]` | `outputs/traj_backtest_metrics.csv`, `traj_backtest_summary.json`, `models/traj_calibration.json` |
 | Reliability tables | `pipelines.traj reliability` | `models/traj_reliability.json` (bucket rules + weights) |
 | Runtime engine | `serving/engines.py` (via `serving/core.py`) | Forecast page card + `/forecast/<slug>`; unit-tested causal contract |
-| Weather | `pipelines/openmeteo_weather.py` | `data/cfs/openmeteo_weather_daily.parquet` (37 districts, 365d history + 16d forecast) |
+| Weather | climatology fallback (`backend/serving/features.py`); OpenMeteo fetcher removed in tone-down | `data/meta/driver_climatology.parquet` |
 
 ## Backtest design (honest)
 
