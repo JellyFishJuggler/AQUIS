@@ -334,7 +334,7 @@ def xgb_trajectory_forecast(station: str) -> dict:
 
     hs = np.arange(1, MAX_H + 1, dtype=np.float32)
     if c["feature_mode"] == "future":
-        from backend.refresh.refresh_data import _load_river_forecast, build_step_features
+        from backend.serving.features import _load_river_forecast, build_step_features
         district = str(sta["District"].iloc[0])
         rfc = _load_river_forecast() if RFC.exists() else None
         X, _ = build_step_features(

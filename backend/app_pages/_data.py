@@ -578,8 +578,7 @@ def archive_station_index() -> dict[str, list[str]]:
 
 
 def station_key(station: str) -> str:
-    """Must match `refresh.refresh_core.station_key` exactly, or the archive index
-    will not find a station's files."""
+    """Stable station key (sha1 prefix); the archive index is keyed by it."""
     return hashlib.sha1(str(station).encode("utf-8")).hexdigest()[:16]
 
 

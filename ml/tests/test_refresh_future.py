@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from backend.refresh.refresh_data import (RiverForecastIndex, build_step_features,
+from backend.serving.features import (RiverForecastIndex, build_step_features,
                                   future_weather_matrix)
 from ml.tests._helpers import has
 
@@ -100,7 +100,7 @@ def _rfc():
     return pd.DataFrame([rec])
 
 
-@unittest.skipUnless(has("refresh/refresh_data.py"), "refresh missing")
+@unittest.skipUnless(has("../backend/serving/features.py"), "refresh missing")
 class TestFutureFeatureMatrix(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -178,7 +178,7 @@ class TestFutureFeatureMatrix(unittest.TestCase):
                            float(self.df["monsoon"].iloc[0]))
 
 
-@unittest.skipUnless(has("refresh/refresh_data.py"), "refresh missing")
+@unittest.skipUnless(has("../backend/serving/features.py"), "refresh missing")
 class TestFutureWeatherMatrixSources(unittest.TestCase):
     def test_no_om_frame_all_climatology(self):
         fw, src = future_weather_matrix(
@@ -205,7 +205,7 @@ class TestFutureWeatherMatrixSources(unittest.TestCase):
                                 mode="flat")
 
 
-@unittest.skipUnless(has("refresh/refresh_data.py"), "refresh missing")
+@unittest.skipUnless(has("../backend/serving/features.py"), "refresh missing")
 class TestRiverCanalCwcBridge(unittest.TestCase):
     """River forecast is a *delta over the station's own baseline*: in-window
     steps use station baseline + CWC district delta, out-of-window steps fall
@@ -251,7 +251,7 @@ class TestRiverCanalCwcBridge(unittest.TestCase):
             self.assertIn("river_canal:canal_persistence", rec["river_canal"])
 
 
-@unittest.skipUnless(has("refresh/refresh_data.py"), "refresh missing")
+@unittest.skipUnless(has("../backend/serving/features.py"), "refresh missing")
 class TestRiverForecastIndex(unittest.TestCase):
     def test_covers_window(self):
         rfi = RiverForecastIndex(_rfc())

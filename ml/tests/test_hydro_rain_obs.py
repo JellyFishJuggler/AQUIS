@@ -142,13 +142,13 @@ class TestRainMemoryBlockMask(unittest.TestCase):
             rain_memory_block(np.ones(10), np.ones(9, dtype=bool))
 
 
-@unittest.skipUnless(has("refresh/refresh_data.py"), "refresh missing")
+@unittest.skipUnless(has("../backend/serving/features.py"), "refresh missing")
 class TestServingRainObsProvenance(unittest.TestCase):
     """End-to-end: the serving matrix must not call forecast rain 'observed'."""
 
     @classmethod
     def setUpClass(cls):
-        from backend.refresh.refresh_data import (build_step_features,
+        from backend.serving.features import (build_step_features,
                                             future_weather_matrix,
                                             _rain_memory_steps)
         cls.hist = _driver_fixture()
