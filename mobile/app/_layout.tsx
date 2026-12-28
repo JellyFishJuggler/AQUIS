@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack, useRouter, useSegments, useRootNavigationState } from "expo-router";
 import { ActivityIndicator, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useFonts } from "expo-font";
@@ -10,6 +10,7 @@ import { getOnboardingState } from "@/utils/onboarding";
 export default function RootLayout() {
   const router = useRouter();
   const segments = useSegments();
+  const rootNavigationState = useRootNavigationState();
   const [fontsLoaded] = useFonts(Ionicons.font);
   const [onboardingComplete, setOnboardingComplete] = useState<boolean | null>(null);
 
@@ -20,14 +21,16 @@ export default function RootLayout() {
   }, [segments]);
 
   useEffect(() => {
-    if (onboardingComplete === null) return;
+    // Wait for the root navigator (Stack) to mount before navigating —
+    // during the loading branch above it isn't rendered yet.
+    if (onboardingComplete === null || !rootNavigationState?.key) return;
     const inOnboarding = segments[0] === "onboarding";
     if (!onboardingComplete && !inOnboarding) {
       router.replace("/onboarding/name");
     } else if (onboardingComplete && inOnboarding) {
       router.replace("/(tabs)");
     }
-  }, [onboardingComplete, segments, router]);
+  }, [onboardingComplete, segments, router, rootNavigationState?.key]);
 
   if (onboardingComplete === null || !fontsLoaded) {
     return (
