@@ -32,7 +32,9 @@ export default function RootLayout() {
     }
   }, [onboardingComplete, segments, router, rootNavigationState?.key]);
 
-  if (onboardingComplete === null || !fontsLoaded) {
+  // Fonts are non-blocking: gate only on onboarding state (the Ionicons
+  // load can hang in Expo Go; icons pop in when ready).
+  if (onboardingComplete === null) {
     return (
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: colors.background }}>
         <ActivityIndicator size="large" color={colors.primary} />
