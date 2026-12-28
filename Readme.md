@@ -52,6 +52,20 @@ python -m ml.checks.gate_check
 
 > Screenshot: see docs/screenshots/ (TODO: capture after running)
 
-## 7. Note on scope
+## 7. UI Design
+
+Design frames from Figma (not live app captures):
+
+![Design frame 1](design/frames1.png)
+![Design frame 2](design/frames2.png)
+![Design frame 3](design/frames3.png)
+![Design frame 4](design/frames4.png)
+![Design frame 5](design/frames5.png)
+![Design frame 6](design/frames6.png)
+![Design frame 7](design/frames7.png)
+
+Full mockup documentation: [AQUIS_Technical_Documentation.pdf](design/AQUIS_Technical_Documentation.pdf)
+
+## 8. Note on scope
 
 This is a minor-project reference implementation, not a deployed service. See [docs/ml.md](docs/ml.md) for the full specification.
