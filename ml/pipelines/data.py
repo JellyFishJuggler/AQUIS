@@ -15,11 +15,9 @@ import re
 import shutil
 import subprocess
 import sys
-import threading
 import time
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
@@ -908,272 +906,6 @@ def climatology_main() -> None:
           f"{len(meta['stations']):,} stations | {len(meta['districts']):,} districts")
 
 
-# ============================================================== soil + LULC fetch
-SOIL_DIR = ROOT / "data" / "soil"
-SOIL_CSV = SOIL_DIR / "soil_stations.csv"
-SOIL_META_FILE = SOIL_DIR / "soil_meta.json"
-SOIL_GWL_NORM = config.RAW / "gwl_norm.parquet"
-SOIL_API = "https://rest.isric.org/soilgrids/v2.0/properties/query"
-SOIL_PROPERTIES = ["sand", "silt", "clay", "bdod"]
-SOIL_DEPTHS = ["0-5cm", "5-15cm", "15-30cm", "60-100cm"]
-SOIL_THICK = {"0-5cm": 5, "5-15cm": 10, "15-30cm": 15}
-SOIL_WORKERS, SOIL_ATTEMPTS = 3, 3
-_soil_lock = threading.Lock()
-
-
-def soil_fetch(lon: float, lat: float) -> dict | None:
-    url = "{}?lon={}&lat={}&{}&value=mean".format(
-        SOIL_API, lon, lat,
-        "&".join([f"property={p}" for p in SOIL_PROPERTIES]
-                 + [f"depth={d}" for d in SOIL_DEPTHS]))
-    for attempt in range(1, SOIL_ATTEMPTS + 1):
-        proc = subprocess.run(
-            ["curl", "-sS", "--max-time", "60", "-H", "Accept: application/json", url],
-            capture_output=True, text=True)
-        if proc.returncode != 0:
-            time.sleep(15 * attempt)
-            continue
-        try:
-            payload = json.loads(proc.stdout)
-        except json.JSONDecodeError:
-            time.sleep(15 * attempt)
-            continue
-        if payload.get("properties", {}).get("layers"):
-            return payload
-        time.sleep(15 * attempt)
-    return None
-
-
-def soil_mean_at_depth(payload: dict, prop: str, depth: str) -> float | None:
-    for layer in payload.get("properties", {}).get("layers", []):
-        if layer["name"] != prop:
-            continue
-        for d in layer.get("depths", []):
-            if d["label"] == depth:
-                v = d.get("values", {}).get("mean")
-                if v is None:
-                    return None
-                return float(v) / (10.0 if prop in ("sand", "silt", "clay") else 100.0)
-    return None
-
-
-def soil_agg_0_30(payload: dict, prop: str) -> float | None:
-    vals = [(soil_mean_at_depth(payload, prop, d), w) for d, w in SOIL_THICK.items()]
-    vals = [(v, w) for v, w in vals if v is not None]
-    return sum(v * w for v, w in vals) / sum(w for _, w in vals) if vals else None
-
-
-def soil_make_row(payload: dict, srow: pd.Series) -> dict:
-    row = {"Station": srow["Station"], "District": srow["District"],
-           "lat": srow["lat"], "lon": srow["lon"]}
-    for prop in SOIL_PROPERTIES:
-        row[f"{prop}_0_30"] = soil_agg_0_30(payload, prop)
-        row[f"{prop}_60_100"] = soil_mean_at_depth(payload, prop, "60-100cm")
-    return row
-
-
-def soil_persist(row: dict) -> None:
-    with _soil_lock:
-        pd.DataFrame([row]).to_csv(SOIL_CSV, mode="a", header=not SOIL_CSV.exists(), index=False)
-
-
-def soil_main() -> None:
-    gwl = pd.read_parquet(SOIL_GWL_NORM, columns=["Station", "District", "Tehsil", "lat", "lon"])
-    stations = gwl.drop_duplicates("Station").copy()
-    SOIL_DIR.mkdir(parents=True, exist_ok=True)
-    done = set(pd.read_csv(SOIL_CSV)["Station"]) if SOIL_CSV.exists() else set()
-    todo = stations[~stations["Station"].isin(done)]
-    total = len(todo)
-    print(f"{len(done)} cached, {total} to fetch", flush=True)
-
-    n = 0
-    with ThreadPoolExecutor(max_workers=SOIL_WORKERS) as ex:
-        futs = {ex.submit(soil_fetch, float(r["lon"]), float(r["lat"])): (i, r)
-                for i, (_, r) in enumerate(todo.iterrows())}
-        for fut in as_completed(futs):
-            i, srow = futs[fut]
-            payload = fut.result()
-            if payload is None:
-                print(f"[{i+1}/{total}] SKIP {srow['Station']}: fetch failed", flush=True)
-                continue
-            row = soil_make_row(payload, srow)
-            core = ("sand_0_30", "clay_0_30", "silt_0_30",
-                    "sand_60_100", "clay_60_100", "silt_60_100")
-            if any(row[c] is None for c in core):
-                continue
-            soil_persist(row)
-            n += 1
-            print(f"[{n}] {srow['Station']}: sand30={row['sand_0_30']:.1f}% "
-                  f"clay30={row['clay_0_30']:.1f}%", flush=True)
-
-    df = pd.read_csv(SOIL_CSV).drop_duplicates("Station")
-    SOIL_META_FILE.write_text(json.dumps({
-        "source": "ISRIC SoilGrids v2.0", "url": SOIL_API,
-        "queried_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "properties": SOIL_PROPERTIES, "depths_raw": SOIL_DEPTHS,
-        "depths_agg": ["0-30cm (thickness-weighted)", "60-100cm"],
-        "units": "sand/silt/clay in %, bdod in g/cm3",
-        "stations": int(df["Station"].nunique()),
-    }, indent=2))
-    print(f"saved {len(df):,} stations ({n} new) -> {SOIL_CSV.name}", flush=True)
-
-
-LULC_API = "https://bhuvan-app1.nrsc.gov.in/api/lulc/curljson.php"
-LULC_YEARS = {"1112": "2011-12", "0506": "2005-06"}
-LULC_DISTRICT_CODES = {
-    "Saharanpur": "0901", "Muzaffarnagar": "0902", "Bijnor": "0903", "Moradabad": "0904",
-    "Rampur": "0905", "Jyotiba Phule Nagar": "0906", "Meerut": "0907", "Baghpat": "0908",
-    "Ghaziabad": "0909", "Gautam Buddha Nagar": "0910", "Bulandshahr": "0911",
-    "Aligarh": "0912", "Hathras": "0913", "Mathura": "0914", "Agra": "0915",
-    "Firozabad": "0916", "Etah": "0917", "Mainpuri": "0918", "Badaun": "0919",
-    "Bareilly": "0920", "Pilibhit": "0921", "Shahjahanpur": "0922", "Lakhimpur Kheri": "0923",
-    "Sitapur": "0924", "Hardoi": "0925", "Unnao": "0926", "Lucknow": "0927", "Rae Bareli": "0928",
-    "Farrukhabad": "0929", "Kannauj": "0930", "Etawah": "0931", "Auraiya": "0932",
-    "Kanpur Dehat": "0933", "Kanpur": "0934", "Jalaun": "0935", "Jhansi": "0936",
-    "Lalitpur": "0937", "Hamirpur": "0938", "Mahoba": "0939", "Banda": "0940",
-    "Chitrakoot": "0941", "Fatehpur": "0942", "Pratapgarh": "0943", "Kaushambi": "0944",
-    "Allahabad": "0945", "Bara Banki": "0946", "Faizabad": "0947", "Ambedkar Nagar": "0948",
-    "Sultanpur": "0949", "Bahraich": "0950", "Shravasti": "0951", "Balrampur": "0952",
-    "Gonda": "0953", "Siddharth Nagar": "0954", "Basti": "0955", "Sant Kabir Nagar": "0956",
-    "Maharajganj": "0957", "Gorakhpur": "0958", "Kushinagar": "0959", "Deoria": "0960",
-    "Azamgarh": "0971", "Mau": "0962", "Ballia": "0963", "Jaunpur": "0964",
-    "Ghazipur": "0965", "Chandauli": "0966", "Varanasi": "0967", "Sant Ravi Das Nagar": "0968",
-    "Mirzapur": "0969", "Sonbhadra": "0970", "Kansiramnagar": "0972",
-}
-LULC_CLASSES = {
-    "l01": "Builtup,Urban", "l02": "Builtup,Rural", "l03": "Builtup,Mining",
-    "l04": "Agriculture,Crop land", "l05": "Agriculture,Plantation",
-    "l06": "Agriculture,Fallow", "l07": "Agriculture, Shifting Cultivation",
-    "l08": "Forest,Evergreen/Semi evergreen", "l09": "Forest,Deciduous",
-    "l10": "Forest,Forest Plantation", "l11": "Forest,Scrub Forest",
-    "l12": "Forest,Swamp/Mangroves", "l13": "Grass/Grazing",
-    "l14": "Barren/Wastelands, Salt Affected", "l15": "Barren/Wastelands, Gullied/Ravinus",
-    "l16": "Barren/Wastelands, Scrub land", "l17": "Barren/Wastelands, Sandy area",
-    "l18": "Barren/Wastelands, Barren rocky", "l19": "Barren/Wastelands, Rann",
-    "l20": "Wetlands/Water, Inland Wetland", "l21": "Wetlands/Water, Coastal Wetland",
-    "l22": "Wetlands/Water, River/Stream/Canal", "l23": "Wetlands/Water, Reservoir/Lake/Pond",
-    "l24": "Snow and Glacier",
-}
-LULC_GROUPS = {
-    "lulc_builtup_pct": ["l01", "l02", "l03"], "lulc_cropland_pct": ["l04"],
-    "lulc_plantation_pct": ["l05"], "lulc_fallow_pct": ["l06"],
-    "lulc_shifting_cult_pct": ["l07"],
-    "lulc_forest_pct": ["l08", "l09", "l10", "l11", "l12"],
-    "lulc_grass_pct": ["l13"],
-    "lulc_wasteland_pct": ["l14", "l15", "l16", "l17", "l18", "l19"],
-    "lulc_water_pct": ["l20", "l21", "l22", "l23"],
-}
-LULC_CODE_MAP = {name.upper().replace(" ", ""): code
-                 for name, code in LULC_DISTRICT_CODES.items()}
-LULC_CODE_MAP.update({"BUDAUN": "0919", "SHRAWASTI": "0951"})
-
-
-def lulc_read_env(repo: Path) -> dict[str, str]:
-    env: dict[str, str] = {}
-    f = repo / ".env"
-    if not f.exists():
-        return env
-    for line in f.read_text().splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, _, v = line.partition("=")
-            env[k.strip()] = v.strip().strip("'\"")
-    return env
-
-
-def lulc_norm(name: str) -> str:
-    return "".join(ch for ch in name.upper() if ch.isalnum())
-
-
-def lulc_fetch_district(name: str, code: str, year: str,
-                        token: str) -> dict[str, float | str]:
-    params = urllib.parse.urlencode({"year": year, "distcode": code, "token": token})
-    req = urllib.request.Request(
-        f"{LULC_API}?{params}", headers={"Content-Type": "application/x-www-form-urlencoded"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        data = json.load(resp)
-    total = float(data.get("totalarea") or data.get("1"))
-    out: dict[str, float | str] = {"District": name, "total_area_sqkm": total}
-    for i in range(1, 25):
-        key = f"l{i:02d}"
-        v = data.get(key) or data.get(str(i + 1))
-        out[key + "_sqkm"] = float(v) if v is not None else np.nan
-    return out
-
-
-def lulc_main() -> None:
-    token = lulc_read_env(REPO).get("LULC_STATISTICS_API_KEY", "").strip()
-    if not token:
-        print("MISSING LULC_STATISTICS_API_KEY in <repo>/.env", flush=True)
-        return
-    districts = sorted(json.loads((config.META / "selected_districts.json").read_text()))
-    code_of = {lulc_norm(d): LULC_CODE_MAP.get(lulc_norm(d)) for d in districts}
-    if missing := {d: c for d, c in code_of.items() if not c}:
-        print(f"no Bhuvan code for: {list(missing)}", flush=True)
-        return
-
-    long_rows: list[dict] = []
-    wide_rows: list[dict] = []
-    n = 0
-    for d in districts:
-        code = code_of[lulc_norm(d)]
-        for year, label in LULC_YEARS.items():
-            row = lulc_fetch_district(d, code, year, token)
-            total = float(row["total_area_sqkm"])
-            for code_l, classname in LULC_CLASSES.items():
-                a = float(row[f"{code_l}_sqkm"])
-                long_rows.append({"district": d, "year": label, "class": classname,
-                                  "area_sqkm": a, "pct": 100.0 * a / total if total else np.nan})
-            if year == "1112":
-                wide = {"District": d}
-                tot = max(total, 1e-9)
-                for group, codes in LULC_GROUPS.items():
-                    wide[group] = 100.0 * sum(float(row[f"{c}_sqkm"]) for c in codes) / tot
-                wide_rows.append(wide)
-            n += 1
-            print(f"[{n}] {d}: total {total:.0f} km2 ({label})", flush=True)
-            time.sleep(0.3)
-
-    long_df = pd.DataFrame(long_rows)
-    long_df.to_csv(config.META / "lulc_long.csv", index=False)
-    wide_df = pd.DataFrame(wide_rows)
-    SOIL_DIR.mkdir(parents=True, exist_ok=True)
-    wide_df.to_csv(SOIL_DIR / "lulc_district.csv", index=False)
-    print(f"lulc_long: {len(long_df):,} rows; lulc_district: {len(wide_df)} districts", flush=True)
-
-    tbl = pd.read_parquet(config.ALIGNED / "table_6h.parquet")
-    tbl["date"] = pd.to_datetime(tbl["time"])
-    g = tbl.dropna(subset=["gwl"]).groupby("District")["gwl"]
-    summ = pd.DataFrame({
-        "District": [k for k, _ in g], "gwl_mean_m": [v.mean() for _, v in g],
-        "gwl_median_m": [v.median() for _, v in g], "gwl_std_m": [v.std() for _, v in g],
-        "gwl_amp85_m": [np.nanpercentile(v, 95) - np.nanpercentile(v, 5) for _, v in g],
-    })
-    corr = wide_df.merge(summ, on="District", how="inner")
-    rows = []
-    for c in LULC_GROUPS:
-        for m in ("gwl_mean_m", "gwl_median_m", "gwl_std_m", "gwl_amp85_m"):
-            x, y = corr[c].astype(float), corr[m].astype(float)
-            mask = x.notna() & y.notna()
-            r = np.corrcoef(x[mask], y[mask])[0, 1] if mask.sum() > 8 else np.nan
-            rows.append({"lulc_feature": c, "gwl_metric": m,
-                         "districts": int(mask.sum()), "pearson_r": r})
-    out = pd.DataFrame(rows).sort_values("pearson_r", key=lambda s: s.abs(), ascending=False)
-    out.to_csv(OUT_LULC_CORR, index=False)
-    print(f"correlation_lulc -> {OUT_LULC_CORR}", flush=True)
-    (config.META / "lulc_meta.json").write_text(json.dumps({
-        "source": "ISRO Bhuvan LULC 50K Thematic Statistics", "api": LULC_API,
-        "cycles": list(LULC_YEARS.values()), "classes": len(LULC_CLASSES),
-        "features_used": "2011-12 cycle (latest 50K); percent of district total area",
-        "districts": len(wide_df), "key_used": "LULC_STATISTICS_API_KEY (<repo>/.env)",
-        "queried_at": pd.Timestamp.now().strftime("%Y-%m-%dT%H:%M:%S"),
-    }, indent=2))
-    print("done", flush=True)
-
-
-OUT_LULC_CORR = ROOT / "outputs" / "correlation_lulc.csv"
-
-
 # ==================================================== incremental NWIC refresh
 NWIC_LIVE_RESOURCE = nwic_mod.RES_GROUNDWATER_LIVE
 NWIC_DEFAULT_PQ = config.GWL_PARQUET
@@ -1394,8 +1126,6 @@ STAGES = {
     "align": ("pipelines.data", "align_main"),
     "align6": ("pipelines.data", "align6_main"),
     "climatology": ("pipelines.data", "climatology_main"),
-    "soil": ("pipelines.data", "soil_main"),
-    "lulc": ("pipelines.data", "lulc_main"),
     "nwic": ("pipelines.data", "nwic_refresh_stage"),
     "cwc_forecast": ("pipelines.data", "cwc_main"),
     "features": ("pipelines.model", "features_main"),
@@ -1412,7 +1142,7 @@ ALIASES = {
     "00_probe": "probe", "01_select": "select", "02_fetch_selected": "fetch",
     "03_merge_normalize": "normalize", "04_align": "align", "04b_align_6h": "align6",
     "05_correlate": "correlate", "06_features": "features", "06_train": "train",
-    "07_evaluate": "evaluate", "07_soil": "soil", "08_lulc": "lulc",
+    "07_evaluate": "evaluate",
     "10_ablate": "ablate", "11_fleet": "fleet", "11_quantile": "quantile",
     "12_diagnostics": "diagnostics", "13_refresh_nwic": "nwic",
     "14_6h_features": "features6h", "16_future_drivers": "climatology",

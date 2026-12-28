@@ -28,8 +28,8 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from ml.core.hydrology import (API_TAUS, DEV_WINS, gwl_imputed_flag, gwl_observed,
                             gwl_trend_block, rain_memory_block)
-from ml.core.static_loaders import (SOIL_COLS, EXTRACTION_COLS, LULC_COLS, load_soil,
-                                 load_extraction, load_lulc, extraction_year_grid)
+from ml.core.static_loaders import (EXTRACTION_COLS, load_extraction,
+                                 extraction_year_grid)
 from ml.core.thresholds import DECLINE_M, category
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,10 +69,7 @@ HYDRO_COLS = [
     "rain_api7", "rain_api22", "rain_api60",
     "rain_obs7", "rain_obs22", "rain_obs60",
 ]
-STATIC_SOIL_COLS = SOIL_COLS
-ENABLE_SOIL_FEATURES = False
 STATIC_EXTRACTION_COLS = EXTRACTION_COLS
-STATIC_LULC_COLS = LULC_COLS
 ENABLE_RAIN_EXP = False
 RAIN_EXP_COL = "rain_exp_30d"
 KEEP = ["Station", "District", "time", "date", "horizon", "target", "target_d",
@@ -234,7 +231,7 @@ def rain_exp_30d(tbl: pd.DataFrame, feats: pd.DataFrame) -> pd.DataFrame:
 def build_full(tbl: pd.DataFrame, keep_na: bool = False,
                horizon_steps: int = HORIZON_STEPS,
                horizon_label: int = 30) -> tuple[pd.DataFrame, list[str]]:
-    """build() + static soil/extraction; returns (features, extra_num_cols)."""
+    """build() + static extraction; returns (features, extra_num_cols)."""
     if "date" not in tbl.columns:
         tbl = tbl.copy()
         tbl["date"] = tbl["time"].dt.normalize()
@@ -244,18 +241,6 @@ def build_full(tbl: pd.DataFrame, keep_na: bool = False,
     feats = build(tbl, keep_na=keep_na,
                   horizon_steps=horizon_steps, horizon_label=horizon_label)
     extra: list[str] = []
-    soil = load_soil()
-    need = int(tbl["Station"].nunique()) if "Station" in tbl else 0
-    if not soil.empty and soil["Station"].nunique() >= need:
-        # Static soil is redundant with st_id ordinals (test 2.242 -> 2.277 m);
-        # data stays available for the app, gated off by default.
-        if ENABLE_SOIL_FEATURES:
-            feats = feats.merge(soil[["Station"] + STATIC_SOIL_COLS],
-                                on="Station", how="left")
-            extra += list(STATIC_SOIL_COLS)
-    else:
-        have = soil["Station"].nunique() if not soil.empty else 0
-        print(f"soil: SKIPPED (have {have}/{need} stations) — incomplete fetch", flush=True)
     assess = load_extraction()
     if not assess.empty:
         grid = extraction_year_grid(assess, feats["year"]).rename(
@@ -309,9 +294,7 @@ def features_main() -> None:
         "stations": sorted(feats["Station"].astype(str).unique(), key=str),
         "districts": sorted(feats["District"].astype(str).unique(), key=str),
         "extra_features": {
-            "soil": STATIC_SOIL_COLS if "sand_0_30" in feats.columns else [],
             "extraction": STATIC_EXTRACTION_COLS if "ann_gw_draft_mcm" in feats.columns else [],
-            "lulc": STATIC_LULC_COLS if "lulc_cropland_pct" in feats.columns else [],
             "hydrology": HYDRO_COLS,
         },
         "train_rows": int(len(parts["train"])), "val_rows": int(len(parts["val"])),

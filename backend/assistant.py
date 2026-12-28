@@ -49,7 +49,7 @@ _district_cache: dict[str, dict] = {}
 
 
 # ---------------------------------------------------------------------------
-# Config (matches pipelines.data.lulc_read_env pattern)
+# Config (repo .env reader)
 # ---------------------------------------------------------------------------
 def read_env(repo: Path) -> dict[str, str]:
     env: dict[str, str] = {}
