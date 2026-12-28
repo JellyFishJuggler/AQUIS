@@ -250,7 +250,7 @@ def _forward_forecast_xgb(station: str) -> dict:
     """
     import importlib
 
-    feats_mod = importlib.import_module("pipelines.model")
+    feats_mod = importlib.import_module("ml.pipelines.model")
     cfg = load_feature_config()
     t = load_table_6h()
     t = t[t["Station"] == station].copy()
