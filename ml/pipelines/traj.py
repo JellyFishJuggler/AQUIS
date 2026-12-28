@@ -1,7 +1,8 @@
 """Trajectory v2 chain: datasets, XGBoost train/backtest, reliability, paired CI.
 
 Merges the old 30/31/32/33/35 numbered scripts. The GRU variants live in
-``pipelines.traj_dl``; the batch CLI below dispatches both modules.
+the batch CLI below dispatches the stages. (The GRU/DL track was evaluated
+and removed in the tone-down; numbers are archived in docs/ml.md §6.5.)
 
 Run a stage with:  python -m pipelines.traj <stage>. The ``pipeline_traj``
 root shim forwards to this module for backward compatibility.
@@ -295,10 +296,9 @@ ALIGNED = ROOT / "data" / "aligned" / "table_6h.parquet"
 OUT = ROOT / "outputs"
 TRAJ_CFG = ROOT / "models" / "traj_config.json"
 
-# Model backend: "xgb" (incumbent, default) or "dl" (sequence GRU, 34_train_traj_dl).
-# DL writes to *_dl.* paths only — the incumbent's outputs/artifacts are never touched.
-MODEL_KIND = os.environ.get("TRAJ_MODEL", "xgb").lower()
-SUFFIX = "" if MODEL_KIND == "xgb" else "_dl"
+# XGBoost only since the tone-down (DL/GRU track evaluated, not promoted, removed).
+MODEL_KIND = "xgb"
+SUFFIX = ""
 CALIB = ROOT / "models" / f"traj{SUFFIX}_calibration.json"
 
 BACKTEST_START = pd.Timestamp("2025-10-01")
@@ -320,8 +320,6 @@ _ORD30 = None
 _GWL_CLIM = {}
 _STA_CACHE = {}
 _MODEL_KIND = "xgb"
-_DL = None
-_DL_CFG = {}
 _NUM_COLS = []
 
 
@@ -331,7 +329,7 @@ def _joblib_load(name):
 
 
 def _worker_init(aligned, traj_cfg, model_kind="xgb"):
-    global _TBL, _MODELS, _FN, _GWL_CLIM, _ORD30, _MODEL_KIND, _DL, _DL_CFG, _NUM_COLS
+    global _TBL, _MODELS, _FN, _GWL_CLIM, _ORD30, _MODEL_KIND, _NUM_COLS
     _MODEL_KIND = model_kind
     _TBL = pd.read_parquet(aligned)
     _TBL["time"] = pd.to_datetime(_TBL["time"], errors="coerce")
@@ -341,21 +339,10 @@ def _worker_init(aligned, traj_cfg, model_kind="xgb"):
     _FN = list(cfg["feature_cols"])
     _NUM_COLS = list(F.NUM_COLS)
 
-    if model_kind == "dl":
-        import torch
-        torch.set_num_threads(1)
-        dlmod = importlib.import_module('pipelines.traj_dl')
-        dcfg = json.loads((ROOT / "models" / "traj_dl_config.json").read_text())
-        net = dlmod.TrajGRU(len(_NUM_COLS), hidden=int(dcfg["hidden"]))
-        net.load_state_dict(torch.load(ROOT / "models" / "traj_dl.pt",
-                                       map_location="cpu", weights_only=True))
-        net.eval()
-        _DL, _DL_CFG = net, dcfg
-    else:
-        import xgboost as xgb
-        for name in ("q05", "q50", "q95"):
-            _MODELS[name] = xgb.Booster(
-                model_file=str(ROOT / "models" / f"traj_xgb_{name}.json"))
+    import xgboost as xgb
+    for name in ("q05", "q50", "q95"):
+        _MODELS[name] = xgb.Booster(
+            model_file=str(ROOT / "models" / f"traj_xgb_{name}.json"))
 
     cfg30 = json.loads((ROOT / "models" / "feature_config.json").read_text())
     _ORD30 = {
@@ -455,37 +442,17 @@ def _run_anchor(args):
     base = np.where(np.isfinite(base), base, 0.0).astype(np.float32)
     hs = np.arange(1, MAX_H + 1, dtype=np.float32)
 
-    if _MODEL_KIND == "dl":
-        import torch
-        W = int(_DL_CFG.get("window_w", 120))
-        Xseq = feats[_NUM_COLS].to_numpy(np.float32)
-        Xseq = np.where(np.isfinite(Xseq), Xseq, 0.0).astype(np.float32)
-        n = len(Xseq); w = min(W, n)
-        seq = np.zeros((1, W, len(_NUM_COLS)), np.float32)
-        seqm = np.zeros((1, W, 1), np.float32)
-        seq[0, W - w:] = Xseq[-w:]
-        seqm[0, W - w:, 0] = 1.0
-        hf = np.stack([hs / MAX_H, np.sin(2 * np.pi * hs / MAX_H),
-                       np.cos(2 * np.pi * hs / MAX_H)], axis=-1)[None].astype(np.float32)
-        with torch.no_grad():
-            pred = _DL(torch.from_numpy(seq), torch.from_numpy(seqm),
-                       torch.from_numpy(base[None, :]), torch.from_numpy(hf))[0].numpy()
-        pred = np.sort(pred, axis=1)
-        q05 = pred[:, 0] + anchor_gwl
-        q50 = pred[:, 1] + anchor_gwl
-        q95 = pred[:, 2] + anchor_gwl
-    else:
-        X = np.hstack([
-            np.repeat(base[None, :], MAX_H, axis=0),
-            hs[:, None],
-            np.sin(2 * np.pi * hs / MAX_H)[:, None],
-            np.cos(2 * np.pi * hs / MAX_H)[:, None],
-        ])
-        import xgboost as xgb
-        dm = xgb.DMatrix(X, feature_names=_FN)
-        q05 = _MODELS["q05"].predict(dm) + anchor_gwl
-        q50 = _MODELS["q50"].predict(dm) + anchor_gwl
-        q95 = _MODELS["q95"].predict(dm) + anchor_gwl
+    X = np.hstack([
+        np.repeat(base[None, :], MAX_H, axis=0),
+        hs[:, None],
+        np.sin(2 * np.pi * hs / MAX_H)[:, None],
+        np.cos(2 * np.pi * hs / MAX_H)[:, None],
+    ])
+    import xgboost as xgb
+    dm = xgb.DMatrix(X, feature_names=_FN)
+    q05 = _MODELS["q05"].predict(dm) + anchor_gwl
+    q50 = _MODELS["q50"].predict(dm) + anchor_gwl
+    q95 = _MODELS["q95"].predict(dm) + anchor_gwl
     q05 = np.minimum(q05, q50)
     q95 = np.maximum(q95, q50)
 
@@ -687,9 +654,7 @@ def backtest_main():
         prev_rec = json.loads(prev_path.read_text()).get("best_30d_rmse_rec")
 
     summary = {
-        "engine": ("direct multi-horizon shared XGBoost, h feature (30_traj/31_traj)"
-                   if MODEL_KIND == "xgb" else
-                   "sequence GRU + horizon-conditioned quantile heads (34_train_traj_dl)"),
+        "engine": "direct multi-horizon shared XGBoost, h feature",
         "anchors_scored": int(len(df)),
         "stations_sampled": len(stations),
         "period": [str(BACKTEST_START.date()), str(LATEST_FRAME.date())],
@@ -733,8 +698,8 @@ def backtest_main():
 
 # ====================== reliability tables (from 33_traj_reliability.py)
 ROOT = Path(__file__).resolve().parents[1]
-MODEL_KIND = os.environ.get("TRAJ_MODEL", "xgb").lower()
-SUFFIX = "" if MODEL_KIND == "xgb" else "_dl"
+MODEL_KIND = "xgb"
+SUFFIX = ""
 METRICS = ROOT / "outputs" / f"traj_backtest_metrics{SUFFIX}.csv"
 CALIB = ROOT / "models" / f"traj{SUFFIX}_calibration.json"
 RE_OUT = ROOT / "models" / f"traj{SUFFIX}_reliability.json"
@@ -818,103 +783,16 @@ def reliability_main() -> None:
               f"int={r['interval_quality']}  beats={beats}")
 
 
-# ====================== paired DL-vs-XGB CI (from 35_traj_paired_ci.py)
-ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "outputs"
-KEYS = ["station", "anchor_t", "horizon_h"]
-N_BOOT = 2000
-CI_SEED = 20261011
-
-
-def _rmse(y, p):
-    return float(math.sqrt(np.mean((y - p) ** 2)))
-
-
-def _load_pairs(suffix):
-    return pd.read_parquet(OUT / f"traj_backtest_rows{suffix}.parquet")
-
-
-def _pair(horizon):
-    dl = _load_pairs("_dl")
-    xgb = _load_pairs("")
-    dl = dl[dl["horizon_h"] == horizon][KEYS + ["obs", "traj_q50"]]
-    xgb = xgb[xgb["horizon_h"] == horizon][KEYS + ["obs", "traj_q50"]]
-    m = dl.merge(xgb, on=KEYS, suffixes=("_dl", "_xgb"))
-    assert np.allclose(m["obs_dl"], m["obs_xgb"]), "obs mismatch across models"
-    return m
-
-
-def _bootstrap(m, rng):
-    stations = m["station"].to_numpy()
-    uniq = np.unique(stations)
-    idx_by_station = {s: np.where(stations == s)[0] for s in uniq}
-    y = m["obs_dl"].to_numpy()
-    p_dl = m["traj_q50_dl"].to_numpy()
-    p_xgb = m["traj_q50_xgb"].to_numpy()
-    deltas = np.empty(N_BOOT)
-    ratios = np.empty(N_BOOT)
-    for b in range(N_BOOT):
-        pick = rng.choice(uniq, size=len(uniq), replace=True)
-        ix = np.concatenate([idx_by_station[s] for s in pick])
-        r_dl = _rmse(y[ix], p_dl[ix])
-        r_xgb = _rmse(y[ix], p_xgb[ix])
-        deltas[b] = r_dl - r_xgb
-        ratios[b] = r_dl / r_xgb
-    return deltas, ratios
-
-
-def paired_ci_main():
-    rng = np.random.default_rng(CI_SEED)
-    horizons = sorted(pd.unique(_load_pairs("_dl")["horizon_h"]).tolist())
-    rows = []
-    print(f"{'h':>5} {'n':>6} {'rmse_dl':>9} {'rmse_xgb':>9} "
-          f"{'delta':>9} {'ratio':>7} {'ratio_lo':>9} {'ratio_hi':>9} beat")
-    for h in horizons:
-        m = _pair(h)
-        y = m["obs_dl"].to_numpy()
-        r_dl = _rmse(y, m["traj_q50_dl"].to_numpy())
-        r_xgb = _rmse(y, m["traj_q50_xgb"].to_numpy())
-        deltas, ratios = _bootstrap(m, rng)
-        lo, hi = np.percentile(ratios, [2.5, 97.5])
-        beat = bool(hi < 1.0)
-        print(f"{h:>5} {len(m):>6} {r_dl:>9.4f} {r_xgb:>9.4f} "
-              f"{r_dl - r_xgb:>9.4f} {r_dl / r_xgb:>7.4f} "
-              f"{lo:>9.4f} {hi:>9.4f} {beat}")
-        rows.append({"horizon_h": int(h), "n": int(len(m)),
-                     "rmse_dl": r_dl, "rmse_xgb": r_xgb,
-                     "delta": r_dl - r_xgb, "ratio": r_dl / r_xgb,
-                     "ratio_lo": float(lo), "ratio_hi": float(hi),
-                     "dl_beats_xgb": beat,
-                     "delta_lo": float(np.percentile(deltas, 2.5)),
-                     "delta_hi": float(np.percentile(deltas, 97.5))})
-
-    res = {"n_boot": N_BOOT, "seed": CI_SEED, "per_horizon": rows,
-           "dl_beats_xgb_all_horizons": all(r["dl_beats_xgb"] for r in rows),
-           "dl_beats_xgb_30d": next(r["dl_beats_xgb"] for r in rows
-                                    if r["horizon_h"] == 720)}
-    (OUT / "traj_paired_ci_dl_vs_xgb.json").write_text(json.dumps(res, indent=2))
-    print("\n30d (h=720) DL beats XGB:", res["dl_beats_xgb_30d"],
-          "| all horizons:", res["dl_beats_xgb_all_horizons"])
-    print("wrote", OUT / "traj_paired_ci_dl_vs_xgb.json")
-
-
 # ================================================================ batch CLI
 STAGES = {
     "datasets": ("pipelines.traj", "datasets_main"),
     "train": ("pipelines.traj", "train_main"),
     "backtest": ("pipelines.traj", "backtest_main"),
     "reliability": ("pipelines.traj", "reliability_main"),
-    "paired_ci": ("pipelines.traj", "paired_ci_main"),
-    "train_dl": ("pipelines.traj_dl", "train_dl_main"),
-    "train_pooled_dl": ("pipelines.traj_dl", "train_pooled_dl_main"),
-    "backtest_pooled_dl": ("pipelines.traj_dl", "backtest_pooled_dl_main"),
 }
 ALIASES = {
     "30_traj_datasets": "datasets", "31_train_traj": "train",
     "32_backtest_traj": "backtest", "33_traj_reliability": "reliability",
-    "34_train_traj_dl": "train_dl", "35_traj_paired_ci": "paired_ci",
-    "36_train_pooled_dl": "train_pooled_dl",
-    "37_backtest_pooled_dl": "backtest_pooled_dl",
 }
 
 

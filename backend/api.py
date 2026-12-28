@@ -37,7 +37,7 @@ Endpoints (all JSON):
 Run:  python ml/api.py            (default port 5000, override with PORT)
 
 The forecast endpoint is routed by ``serving.core.active_trajectory_forecast``
-to ``serving.engines`` (GRU by default, XGB when requested) — the genuine
+to ``serving.engines`` (XGBoost; the GRU track was removed in the tone-down) — the genuine
 120-step 6-hourly trajectory, NOT the scalar ``serving.core.forward_forecast``
 outlook. Mobile app clients expecting ``trajectory[].{time,gwl,q05,q50,q95,
 confidence_level,...}`` will get that exact shape.
@@ -307,14 +307,14 @@ _fleet_mtime: int | None = None
 
 
 def _forward_backend() -> str:
-    """Runtime-selected pooled-30d backend (mirrors ``serving.core.forward_backend``
-    without importing streamlit). Defaults to ``dl`` like the registry."""
+    """Pooled-30d backend (mirrors ``serving.core.forward_backend``
+    without importing streamlit). Defaults to ``xgb``."""
     f = _ROOT / "data" / "refresh" / "runtime.json"
     try:
-        v = json.loads(f.read_text()).get("forward_backend", "dl")
+        v = json.loads(f.read_text()).get("forward_backend", "xgb")
     except (OSError, ValueError):
-        return "dl"
-    return str(v or "dl").lower()
+        return "xgb"
+    return str(v or "xgb").lower()
 
 
 def _fleet() -> dict:
@@ -518,7 +518,7 @@ def health():
     try:
         backend = backend_status()
     except Exception as exc:  # noqa: BLE001 - status probe must never fail /health
-        backend = {"requested": traj_backend(), "backend": "dl", "degraded": True,
+        backend = {"requested": traj_backend(), "backend": "xgb", "degraded": True,
                    "error": f"{type(exc).__name__}: {exc}"}
     return jsonify({
         "status": "degraded" if backend["degraded"] else "ok",
@@ -1129,7 +1129,7 @@ def fleet_scan():
     try:
         backend = backend_status()
     except Exception as exc:  # noqa: BLE001 - scan metadata must still return
-        backend = {"requested": traj_backend(), "backend": "dl", "degraded": True,
+        backend = {"requested": traj_backend(), "backend": "xgb", "degraded": True,
                    "error": f"{type(exc).__name__}: {exc}"}
     meta["traj_backend"] = backend["backend"]
     meta["traj_backend_requested"] = backend["requested"]

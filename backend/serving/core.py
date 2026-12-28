@@ -2,7 +2,7 @@
 
 Merges the former ``_model`` / ``_utils`` / ``_traj_dispatch`` modules. Streamlit
 is optional: without it the cache decorators become no-ops, so the dispatcher
-stays importable in the torch-only test environment.
+stays importable in a headless test environment.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import pandas as pd
 
 try:
     import streamlit as st
-except ImportError:  # torch-only env: dispatcher still needs to import
+except ImportError:  # headless env: dispatcher still needs to import
     st = None
 
 if st is not None:
@@ -34,11 +34,6 @@ MODELS = BASE / "models"
 OUT = BASE / "outputs"
 RUNTIME = DATA / "refresh" / "runtime.json"
 ALIGNED_6H = ALIGNED / "table_6h.parquet"
-
-TRAJ_DL_CFG = MODELS / "traj_dl_config.json"
-TRAJ_DL_MODEL = MODELS / "traj_dl.pt"
-TRAJ_DL_CALIB = MODELS / "traj_dl_calibration.json"
-TRAJ_DL_RELI = MODELS / "traj_dl_reliability.json"
 
 DRIVER_LABELS = {
     "rain_1d": "Rain, 1 day", "rain_7d": "Rain, 7 days",
@@ -302,134 +297,53 @@ def _forward_forecast_xgb(station: str) -> dict:
 
 
 def forward_backend() -> str:
-    """Runtime-selected forward backend: ``dl`` (default) or ``xgb``."""
+    """Pooled-30d backend. XGBoost since the DL tone-down; a stale
+    runtime.json value is reported as-is but serving always uses XGB."""
     try:
-        return str(json.loads(RUNTIME.read_text()).get("forward_backend", "dl") or "dl").lower()
+        return str(json.loads(RUNTIME.read_text()).get("forward_backend", "xgb") or "xgb").lower()
     except (OSError, ValueError):
-        return "dl"
+        return "xgb"
 
 
 @cache_data(ttl="15m", max_entries=48, show_spinner=False)
 def forward_forecast(station: str) -> dict:
-    """Dispatch to the runtime-selected backend; XGB is the fallback path."""
-    if forward_backend() == "dl":
-        try:
-            from backend.serving.engines import dl_forward_forecast
-
-            out = dl_forward_forecast(station)
-            if out:
-                return out
-        except Exception as e:  # pragma: no cover - defensive fallback
-            print(f"forward DL backend failed, using xgb: {e}", file=sys.stderr)
+    """Pooled 30-day forward outlook (XGBoost; DL track removed in tone-down)."""
     return _forward_forecast_xgb(station)
 
 
 # --------------------------------------------------------------------------- #
 # trajectory runtime dispatch
 # --------------------------------------------------------------------------- #
-VALID_BACKENDS = ("dl", "xgb")
-_PROBE_CACHE: dict = {}
-_PROBE_SIG = None
+VALID_BACKENDS = ("xgb",)
 
 
 def traj_backend() -> str:
-    """Requested trajectory backend from runtime.json (default ``dl``)."""
+    """Requested trajectory backend from runtime.json (default ``xgb``)."""
     try:
         if RUNTIME.exists():
-            return str(json.loads(RUNTIME.read_text()).get("traj_backend", "dl")).lower()
+            return str(json.loads(RUNTIME.read_text()).get("traj_backend", "xgb")).lower()
     except Exception:  # noqa: BLE001 - corrupt runtime file must not break the app
         pass
-    return "dl"
-
-
-def _probe_signature():
-    parts = []
-    for p in (TRAJ_DL_CFG, TRAJ_DL_MODEL, TRAJ_DL_CALIB, TRAJ_DL_RELI, ALIGNED_6H):
-        try:
-            parts.append((p.name, p.stat().st_mtime_ns))
-        except OSError:
-            parts.append((p.name, None))
-    return tuple(parts)
-
-
-def dl_probe(*, use_cache: bool = True) -> dict:
-    """Cheap, artifact-mtime-cached check that the GRU engine can be loaded."""
-    global _PROBE_SIG
-    sig = _probe_signature()
-    if use_cache and _PROBE_CACHE and sig == _PROBE_SIG:
-        return _PROBE_CACHE
-
-    err = None
-    try:
-        import importlib
-
-        import torch  # noqa: F401 - the failure mode we are guarding against
-
-        missing = [str(p) for p in (TRAJ_DL_CFG, TRAJ_DL_MODEL,
-                                    TRAJ_DL_CALIB, ALIGNED_6H) if not p.exists()]
-        if missing:
-            raise FileNotFoundError("missing: " + ", ".join(missing))
-        cfg = json.loads(TRAJ_DL_CFG.read_text())
-        if TRAJ_DL_CALIB.exists():
-            json.loads(TRAJ_DL_CALIB.read_text())
-        if TRAJ_DL_RELI.exists():
-            json.loads(TRAJ_DL_RELI.read_text())
-        dlmod = importlib.import_module("pipelines.traj_dl")
-        net = dlmod.TrajGRU(len(cfg["feature_cols"]), hidden=int(cfg["hidden"]))
-        net.load_state_dict(torch.load(TRAJ_DL_MODEL, map_location="cpu",
-                                       weights_only=True))
-        net.eval()
-    except Exception as exc:  # noqa: BLE001 - probe turns any failure into status
-        err = f"{type(exc).__name__}: {exc}"
-
-    result = {"ok": err is None, "error": err,
-              "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-    _PROBE_CACHE.clear()
-    _PROBE_CACHE.update(result)
-    _PROBE_SIG = sig
-    return result
+    return "xgb"
 
 
 def backend_status(*, probe: bool = True) -> dict:
-    """Resolved backend for /health and /fleet/scan."""
+    """Resolved backend for /health and /fleet/scan (XGBoost only since tone-down)."""
     requested = traj_backend()
-    if requested == "dl":
-        probe_out = dl_probe() if probe else {"ok": True, "error": None}
-        return {"requested": requested, "backend": "dl",
-                "degraded": not probe_out["ok"], "error": probe_out.get("error")}
     if requested == "xgb":
         return {"requested": requested, "backend": "xgb",
                 "degraded": False, "error": None}
     return {"requested": requested, "backend": "xgb", "degraded": False,
             "error": None,
-            "fallback_reason": f"unknown traj_backend {requested!r} -> xgb"}
+            "fallback_reason": f"traj_backend {requested!r} retired -> xgb"}
 
 
 def active_trajectory_forecast(station: str, *, allow_fallback: bool = False):
-    """Dispatch a trajectory forecast to the selected engine.
+    """Trajectory forecast served by the XGBoost engine.
 
-    With ``traj_backend=dl`` a load/scoring failure is returned as a degraded
-    error payload; it never silently switches to XGBoost unless the caller opts
-    in with ``allow_fallback=True``.
+    The DL (GRU) engine was evaluated and removed in the tone-down;
+    ``allow_fallback`` is kept for call-site compatibility.
     """
-    requested = traj_backend()
-    if requested == "dl":
-        try:
-            from backend.serving.engines import dl_trajectory_forecast
-
-            return dl_trajectory_forecast(station)
-        except Exception as e:  # noqa: BLE001 - surface, never hide
-            detail = f"{type(e).__name__}: {e}"
-            print(f"[traj_backend=dl] GRU trajectory engine unavailable: {detail}",
-                  file=sys.stderr)
-            if not allow_fallback:
-                return {
-                    "error": (f"traj_backend=dl but the GRU trajectory engine "
-                              f"failed to load: {detail}"),
-                    "reason": "backend_unavailable", "backend": "dl",
-                    "degraded": True,
-                }
-            print("[traj_backend=dl] explicit allow_fallback -> xgb", file=sys.stderr)
     from backend.serving.engines import xgb_trajectory_forecast
 
     return xgb_trajectory_forecast(station)

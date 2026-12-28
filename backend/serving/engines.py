@@ -33,13 +33,6 @@ RELI = ROOT / "models" / "traj_reliability.json"
 TRAJ_XGB = {n: ROOT / "models" / f"traj_xgb_{n}.json"
             for n in ("q05", "q50", "q95")}
 
-TRAJ_DL_CFG = ROOT / "models" / "traj_dl_config.json"
-TRAJ_MODEL = ROOT / "models" / "traj_dl.pt"
-TRAJ_CALIB = ROOT / "models" / "traj_dl_calibration.json"
-TRAJ_RELI = ROOT / "models" / "traj_dl_reliability.json"
-FWD_CFG = ROOT / "models" / "pooled_dl_config.json"
-FWD_MODEL = ROOT / "models" / "pooled_dl.pt"
-FWD_EVAL = ROOT / "outputs" / "pooled_dl_eval.json"
 
 MAX_H = 120
 FORECAST_STEPS = 64          # Open-Meteo 16 forecast days on the 6h grid
@@ -47,22 +40,17 @@ STEP_H = 6
 
 _XGB_CACHE: dict = {}
 _XGB_SIG = None
-_TRAJ_CACHE: dict = {}
-_TRAJ_SIG = None
-_FWD_CACHE: dict = {}
-_FWD_SIG = None
 
 
 def clear_caches() -> None:
-    """Invalidate all three engine caches after a retrain or table rebuild."""
-    global _XGB_SIG, _TRAJ_SIG, _FWD_SIG
-    for cache in (_XGB_CACHE, _TRAJ_CACHE, _FWD_CACHE):
-        cache.clear()
-    _XGB_SIG = _TRAJ_SIG = _FWD_SIG = None
+    """Invalidate the XGB engine cache after a retrain or table rebuild."""
+    global _XGB_SIG
+    _XGB_CACHE.clear()
+    _XGB_SIG = None
 
 
 # --------------------------------------------------------------------------- #
-# shared causal helpers (identical for both backends)
+# shared causal helpers
 # --------------------------------------------------------------------------- #
 def _signature(paths) -> tuple:
     parts = []
@@ -374,239 +362,16 @@ def xgb_trajectory_forecast(station: str) -> dict:
 # --------------------------------------------------------------------------- #
 # surface (a): sequence GRU
 # --------------------------------------------------------------------------- #
-def _traj_signature():
-    return _signature((ALIGNED, TRAJ_DL_CFG, TRAJ_MODEL, TRAJ_CALIB,
-                       TRAJ_RELI, RUNTIME))
 
 
-def _load_traj():
-    global _TRAJ_SIG
-    sig = _traj_signature()
-    if _TRAJ_CACHE and sig == _TRAJ_SIG:
-        return _TRAJ_CACHE
-    import torch
-    torch.set_num_threads(1)
-    cfg = json.loads(TRAJ_DL_CFG.read_text())
-    dlmod = importlib.import_module("pipelines.traj_dl")
-    net = dlmod.TrajGRU(len(cfg["feature_cols"]), hidden=int(cfg["hidden"]))
-    net.load_state_dict(torch.load(TRAJ_MODEL, map_location="cpu", weights_only=True))
-    net.eval()
-    cal = json.loads(TRAJ_CALIB.read_text()) if TRAJ_CALIB.exists() else None
-    rel = json.loads(TRAJ_RELI.read_text()) if TRAJ_RELI.exists() else None
-    districts_om = set()
-    if OM.exists():
-        districts_om = set(pd.read_parquet(OM, columns=["District"])["District"].astype(str))
-
-    _TRAJ_CACHE.clear()
-    _TRAJ_CACHE.update(torch=torch, net=net, feat_cols=list(cfg["feature_cols"]),
-                       window_w=int(cfg["window_w"]),
-                       max_h=int(cfg.get("max_h", MAX_H)),
-                       cal=cal, rel=rel, districts_om=districts_om,
-                       tbl=_clean_table())
-    _TRAJ_SIG = sig
-    return _TRAJ_CACHE
-
-
-def _predict_deltas(c, feats):
-    """Sequence GRU forward pass -> (MAX_H, 3) sorted delta quantiles."""
-    torch = c["torch"]
-    feat_cols = c["feat_cols"]
-    W = int(c["window_w"])
-    Xseq = feats[feat_cols].to_numpy(np.float32)
-    Xseq = np.where(np.isfinite(Xseq), Xseq, 0.0).astype(np.float32)
-    n = len(Xseq)
-    w = min(W, n)
-    seq = np.zeros((1, W, len(feat_cols)), np.float32)
-    seqm = np.zeros((1, W, 1), np.float32)
-    seq[0, W - w:] = Xseq[-w:]
-    seqm[0, W - w:, 0] = 1.0
-    static = Xseq[-1]
-    hs = np.arange(1, MAX_H + 1, dtype=np.float32)
-    hf = np.stack([hs / MAX_H, np.sin(2 * np.pi * hs / MAX_H),
-                   np.cos(2 * np.pi * hs / MAX_H)], axis=-1)[None].astype(np.float32)
-    with torch.no_grad():
-        pred = c["net"](torch.from_numpy(seq), torch.from_numpy(seqm),
-                        torch.from_numpy(static[None, :]),
-                        torch.from_numpy(hf))[0].numpy()
-    return np.sort(pred, axis=1)
-
-
-def dl_trajectory_forecast(station: str) -> dict:
-    c = _load_traj()
-    cal, rel = c["cal"], c["rel"]
-    if rel is None:
-        return {"error": "DL trajectory reliability tables not built (run 33 with TRAJ_MODEL=dl)",
-                "reason": "artifacts_missing"}
-    if cal is None:
-        return {"error": "DL trajectory calibration not built (run 32 with TRAJ_MODEL=dl)",
-                "reason": "artifacts_missing"}
-    frame, err = _anchor_frame(c["tbl"], station)
-    if err:
-        return err
-    sta, anchor_t, _hist_d, anc, feats, _last = frame
-
-    pred = _predict_deltas(c, feats)
-    q05 = pred[:, 0] + anc
-    q50 = np.asarray(pred[:, 1] + anc, dtype=float)
-    q95 = pred[:, 2] + anc
-    lo = np.minimum(q05, q50 - 1e-6)
-    hi = np.maximum(q95, q50 + 1e-6)
-    widen = np.array([_widen_s(h, cal) for h in range(1, MAX_H + 1)])
-    lo = q50 - widen * (q50 - lo)
-    hi = q50 + widen * (hi - q50)
-
-    station_row, recency_d, cover90 = _station_context(sta, anchor_t, anc)
-    flips = int(np.sum(np.diff(np.sign(np.diff(q50))) != 0)) if MAX_H > 2 else 0
-    station_row["stability"] = 0.7 if flips > int(0.25 * (MAX_H - 2)) else 1.0
-
-    try:
-        from backend.serving.core import forward_forecast
-        ff = forward_forecast(station)
-    except Exception:  # noqa: BLE001 - serving.core imports streamlit; optional here
-        ff = None
-    return _response(station, anchor_t, anc,
-                     "sequence GRU + horizon-conditioned quantile heads (q05/q50/q95)",
-                     q50, lo, hi, rel, str(sta["District"].iloc[0]).upper(),
-                     c["districts_om"], station_row, recency_d, cover90, flips,
-                     _endpoint(lambda s: ff, station))
-
-
-# --------------------------------------------------------------------------- #
-# surface (b): pooled daily GRU
-# --------------------------------------------------------------------------- #
-def _fwd_signature():
-    return _signature((ALIGNED, FWD_CFG, FWD_MODEL))
-
-
-def _load_fwd():
-    global _FWD_SIG
-    sig = _fwd_signature()
-    if _FWD_CACHE and sig == _FWD_SIG:
-        return _FWD_CACHE
-    import torch
-    torch.set_num_threads(1)
-    cfg = json.loads(FWD_CFG.read_text())
-    states = torch.load(FWD_MODEL, map_location="cpu", weights_only=True)
-    mod = importlib.import_module("pipelines.traj_dl")
-    nets = []
-    for st in states:
-        net = mod.GRUNetQ(2 * len(cfg["feature_cols"]), nq=len(cfg["quantiles"]),
-                          hidden=int(cfg["hidden"]))
-        net.load_state_dict(st)
-        net.eval()
-        nets.append(net)
-    _FWD_CACHE.clear()
-    _FWD_CACHE.update(torch=torch, nets=nets, cfg=cfg, tbl=_clean_table(),
-                      quantiles=list(cfg["quantiles"]),
-                      window_w=int(cfg["window_w"]),
-                      cols=list(cfg["feature_cols"]),
-                      widen_k=float(cfg.get("widen_k", 1.0)), norm=cfg["norm"],
-                      mod=mod)
-    _FWD_SIG = sig
-    return _FWD_CACHE
-
-
-def _daily_last(feats: pd.DataFrame) -> pd.DataFrame:
-    f = feats.sort_values("time").copy()
-    f["_d"] = f["time"].dt.normalize()
-    return f.groupby("_d", sort=True).tail(1).sort_values("_d")
-
-
-def _predict_delta(c, last: pd.DataFrame):
-    """Return the (q05,q50,q95) 30-day DELTA from the ensemble."""
-    torch = c["torch"]
-    cols, W = c["cols"], c["window_w"]
-    norm = c["norm"]
-    X = last[cols].to_numpy(np.float32)
-    M = np.isfinite(X).astype(np.float32)
-    FTR = np.concatenate([np.where(M, X, 0.0).astype(np.float32), M], axis=1)
-    gwl = last["gwl"].to_numpy(np.float64)
-    dw = np.empty_like(gwl)
-    dw[0] = 0.0
-    dw[1:] = gwl[1:] - gwl[:-1]
-    dw[np.isnan(gwl)] = np.nan
-    G = np.stack([gwl, dw], axis=1).astype(np.float32)
-
-    mu = np.asarray(norm["f_mu"], np.float32)
-    sd = np.asarray(norm["f_sd"], np.float32)
-    Fn = ((FTR - mu) / sd).astype(np.float32)
-    gmu = np.asarray(norm["g_mu"], np.float32)
-    gsd = np.asarray(norm["g_sd"], np.float32)
-    Gn = ((G - gmu) / gsd).astype(np.float32)
-    ym, ys = float(norm["y_mu"]), float(norm["y_sd"])
-
-    w = min(W, len(Gn))
-    seq = np.zeros((1, W, 2), np.float32)
-    seq[0, W - w:] = Gn[-w:]
-    mask = np.zeros((1, W, 1), np.float32)
-    mask[0, W - w:, 0] = 1.0
-    feat = Fn[-1:].astype(np.float32)
-    t_seq = torch.from_numpy(seq)
-    t_mask = torch.from_numpy(mask)
-    t_feat = torch.from_numpy(feat)
-    preds = []
-    with torch.no_grad():
-        for net in c["nets"]:
-            preds.append(net(t_seq, t_mask, t_feat)[0].numpy())
-    d = np.sort(np.mean(preds, axis=0) * ys + ym)
-    return float(d[0]), float(d[1]), float(d[2])
-
-
-def dl_forward_forecast(station: str) -> dict:
-    c = _load_fwd()
-    tbl = c["tbl"]
-    t = tbl[tbl["Station"].astype(str) == station].copy()
-    if t.empty:
-        return {}
-    t = t.dropna(subset=["time"]).sort_values("time")
-    t["date"] = t["time"].dt.normalize()
-    feats, _ = F.build_full(t, keep_na=True)
-    if feats.empty or "gwl" not in feats.columns:
-        return {}
-    last_rows = _daily_last(feats)
-    if last_rows.empty:
-        return {}
-    anchor = float(last_rows["gwl"].iloc[-1])
-    if not np.isfinite(anchor):
-        return {}
-    d05, d50, d95 = _predict_delta(c, last_rows)
-
-    k = c["widen_k"]
-    med = anchor + d50
-    lo = min(med - k * (med - (anchor + d05)), med)
-    hi = max(med + k * ((anchor + d95) - med), med)
-    date_from = pd.to_datetime(last_rows["time"].iloc[-1])
-    stride = None
-    if FWD_EVAL.exists():
-        try:
-            stride = float(json.loads(FWD_EVAL.read_text())["DL"]["rmse"])
-        except Exception:  # noqa: BLE001
-            stride = None
-    return {
-        "station": station, "date_from": date_from,
-        "date_to": date_from + pd.Timedelta(days=30), "anchor": anchor,
-        "pred_xgb": d50, "pred_ridge": None,
-        "xgb_level": anchor + d50, "ridge_level": None,
-        "q05_level": lo, "q50_level": med, "q95_level": hi,
-        "widen_k": k, "band_half": float((hi - lo) / 2),
-        "station_stride_rmse": stride,
-    }
-
-
-# Backward-compatible names for callers that used the merged GRU entry points.
-trajectory_forecast = dl_trajectory_forecast
-forward_forecast = dl_forward_forecast
-
-
-def preview(station: str, *, engine: str = "dl") -> None:
-    fc = ((dl_trajectory_forecast if engine == "dl" else xgb_trajectory_forecast)(station)
-          if "--forward" not in sys.argv else dl_forward_forecast(station))
+def preview(station: str) -> None:
+    fc = xgb_trajectory_forecast(station)
     if not fc or "error" in fc:
         print((fc or {}).get("error", "empty forecast"))
         return
     counts = {c: 0 for c in ("HIGH", "DIRECTIONAL", "LOW")}
-    for p in fc.get("trajectory", []):
-        counts[p["confidence_level"]] += 1
+    for pt in fc.get("trajectory", []):
+        counts[pt["confidence_level"]] += 1
     print(f"anchor {fc['anchor']:.3f} m @ {fc.get('anchor_time', '-')}")
     print(f"conf: {counts}")
     if "trajectory_30d" in fc:
@@ -616,11 +381,5 @@ def preview(station: str, *, engine: str = "dl") -> None:
 
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if a not in ("--forward", "--xgb")]
-    engine = "xgb" if "--xgb" in sys.argv else "dl"
-    if "--forward" in sys.argv:
-        print(json.dumps(dl_forward_forecast(args[0] if args else
-                                             "ASHADHA PRATHMIK VIDYALAYA"),
-                         indent=2, default=str))
-    else:
-        preview(args[0] if args else "ASHADHA PRATHMIK VIDYALAYA", engine=engine)
+    args = [a for a in sys.argv[1:] if a not in ("--xgb",)]
+    preview(args[0] if args else "ASHADHA PRATHMIK VIDYALAYA")

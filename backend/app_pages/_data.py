@@ -59,12 +59,6 @@ ARTIFACTS: list[tuple[str, Path, str]] = [
     ("traj_config.json (trajectory v2 schema)", MODELS / "traj_config.json", "json"),
     ("traj_calibration.json (per-horizon widening)", MODELS / "traj_calibration.json", "json"),
     ("traj_reliability.json (confidence tables)", MODELS / "traj_reliability.json", "json"),
-    ("traj_dl_config.json (trajectory GRU schema)", MODELS / "traj_dl_config.json", "json"),
-    ("traj_dl_calibration.json (trajectory GRU intervals)", MODELS / "traj_dl_calibration.json", "json"),
-    ("traj_dl_reliability.json (trajectory GRU confidence)", MODELS / "traj_dl_reliability.json", "json"),
-    ("traj_dl.pt (trajectory GRU weights)", MODELS / "traj_dl.pt", "bin"),
-    ("pooled_dl_config.json (pooled GRU schema)", MODELS / "pooled_dl_config.json", "json"),
-    ("pooled_dl.pt (pooled GRU weights)", MODELS / "pooled_dl.pt", "bin"),
     ("quantile_calibration.json (pooled interval)", MODELS / "quantile_calibration.json", "json"),
     # weights (existence only — the app does not load these unless it scores)
     ("xgb_multihorizon.joblib", MODELS / "xgb_multihorizon.joblib", "bin"),
@@ -98,7 +92,6 @@ ARTIFACTS: list[tuple[str, Path, str]] = [
     ("traj_backtest_metrics_dl.csv (trajectory GRU)", OUT / "traj_backtest_metrics_dl.csv", "table"),
     ("traj_backtest_summary_dl.json (trajectory GRU)", OUT / "traj_backtest_summary_dl.json", "json"),
     ("traj_paired_ci_dl_vs_xgb.json (paired GRU comparison)", OUT / "traj_paired_ci_dl_vs_xgb.json", "json"),
-    ("pooled_dl_eval.json (pooled GRU evaluation)", OUT / "pooled_dl_eval.json", "json"),
     # external baseline
     ("arima_vs_xgb.csv", OUT / "arima_vs_xgb.csv", "table"),
     # feature tables (existence / schema only — not loaded in full)
@@ -164,22 +157,6 @@ def model_metadata() -> dict | None:
 
 def traj_config() -> dict | None:
     return read_json(MODELS / "traj_config.json")
-
-
-def traj_dl_config() -> dict | None:
-    return read_json(MODELS / "traj_dl_config.json")
-
-
-def traj_dl_calibration() -> dict | None:
-    return read_json(MODELS / "traj_dl_calibration.json")
-
-
-def traj_dl_reliability() -> dict | None:
-    return read_json(MODELS / "traj_dl_reliability.json")
-
-
-def pooled_dl_config() -> dict | None:
-    return read_json(MODELS / "pooled_dl_config.json")
 
 
 def traj_calibration() -> dict | None:
@@ -262,22 +239,6 @@ def traj_backtest_metrics() -> pd.DataFrame | None:
 
 def traj_backtest_summary() -> dict | None:
     return read_json(OUT / "traj_backtest_summary.json")
-
-
-def pooled_dl_eval() -> dict | None:
-    return read_json(OUT / "pooled_dl_eval.json")
-
-
-def traj_dl_backtest_metrics() -> pd.DataFrame | None:
-    return read_csv(OUT / "traj_backtest_metrics_dl.csv")
-
-
-def traj_dl_backtest_summary() -> dict | None:
-    return read_json(OUT / "traj_backtest_summary_dl.json")
-
-
-def traj_dl_paired_ci() -> dict | None:
-    return read_json(OUT / "traj_paired_ci_dl_vs_xgb.json")
 
 
 def spatial_cv_metrics() -> pd.DataFrame | None:

@@ -1,4 +1,4 @@
-"""benchmark_2026 — rolling 30-day benchmark for 2026: persistence vs XGB vs DL.
+"""benchmark_2026 — rolling 30-day benchmark for 2026: persistence vs XGB.
 
 Read-only with respect to ``ml/models`` and ``ml/data``. The XGBoost booster is
 built from an *in-memory* copy of ``models/traj_xgb_q50.json`` whose
@@ -27,7 +27,7 @@ Protocol
       ``build_full``).
 * Metrics are level errors ``prediction - actual``: n, median bias, MAE, RMSE.
   Persistence predicts the anchor level.
-* XGB / DL improvement over persistence is reported per origin and pooled, for
+* XGB improvement over persistence is reported per origin and pooled, for
   MAE and RMSE.
 
 Usage (from ml/):
@@ -65,7 +65,6 @@ from ml.core.thresholds import DECLINE_M, HIGH_DECLINE_M  # noqa: E402
 ALIGNED = ROOT / "data" / "aligned" / "table_6h.parquet"
 FLEET_CSV = ROOT / "outputs" / "fleet_forecast.csv"
 TRAJ_CFG = ROOT / "models" / "traj_config.json"
-TRAJ_DL_CFG = ROOT / "models" / "traj_dl_config.json"
 TRAJ_XGB_Q50 = ROOT / "models" / "traj_xgb_q50.json"
 VAL_PARQUET = ROOT / "data" / "features_traj" / "val.parquet"
 
@@ -78,9 +77,8 @@ ANCHOR_MAX_LAG = pd.Timedelta(days=7)
 ANCHOR_MIN_OBS_7D = 14          # "Luktra" guard: >= 50% of the 28 six-hourly slots
 ACTUAL_TOL = pd.Timedelta(days=1)
 MAX_ABS_ACTUAL_CHANGE = 12.0    # datum-jump guard on the realised 30d change
-MODELS = ("persist", "xgb", "dl")
-MODEL_LABEL = {"persist": "persistence", "xgb": "XGB (base_score=0)",
-               "dl": "DL (GRU)"}
+MODELS = ("persist", "xgb")
+MODEL_LABEL = {"persist": "persistence", "xgb": "XGB (base_score=0)"}
 
 
 # --------------------------------------------------------------------------- #
@@ -178,8 +176,7 @@ def run(limit_stations: int = 0, write: bool = True) -> dict:
 
     t0 = time.time()
     print(f"[data] loading {ALIGNED.name}", flush=True)
-    c = engines._load_traj()             # table already drop_gwl_spikes-cleaned
-    tbl = c["tbl"]
+    tbl = engines._clean_table()         # table already drop_gwl_spikes-cleaned
     last_obs = pd.Timestamp(tbl["time"].max())
     origins = build_origins(last_obs)
     if not origins:
@@ -288,13 +285,6 @@ def run(limit_stations: int = 0, write: bool = True) -> dict:
             anc = feat_anchor
             actual_chg = actual - anc
 
-            try:
-                pred = engines._predict_deltas(c, feats)
-                dl_q50 = float(pred[-1, 1]) + anc
-            except Exception:  # noqa: BLE001
-                exclude["error"] += 1
-                continue
-
             xgb_X[:, :len(base_cols)] = feats.iloc[-1][base_cols].to_numpy(np.float32)
             xrow = xgb_X[-1:].copy()
             xgb_q50 = float(booster.predict(xgb.DMatrix(xrow, feature_names=fnames))[0]) + anc
@@ -307,8 +297,8 @@ def run(limit_stations: int = 0, write: bool = True) -> dict:
                 "n_obs_7d": n_obs_7d,
                 "target_time": target, "actual_time": actual_t, "actual": actual,
                 "actual_change": actual_chg,
-                "persist": anc, "xgb": xgb_q50, "dl": dl_q50,
-                "persist_chg": 0.0, "xgb_chg": xgb_q50 - anc, "dl_chg": dl_q50 - anc,
+                "persist": anc, "xgb": xgb_q50,
+                "persist_chg": 0.0, "xgb_chg": xgb_q50 - anc,
             })
             n_origin += 1
 
@@ -355,15 +345,9 @@ def summarise(df: pd.DataFrame, counts: list[dict], latest: str,
         "mae_impr_pct": 100 * (pm["persist"]["mae"] - pm["xgb"]["mae"]) / pm["persist"]["mae"],
         "rmse_impr_pct": 100 * (pm["persist"]["rmse"] - pm["xgb"]["rmse"]) / pm["persist"]["rmse"],
     }
-    pooled_impr_dl = {
-        "model": "dl",
-        "mae_impr_pct": 100 * (pm["persist"]["mae"] - pm["dl"]["mae"]) / pm["persist"]["mae"],
-        "rmse_impr_pct": 100 * (pm["persist"]["rmse"] - pm["dl"]["rmse"]) / pm["persist"]["rmse"],
-    }
-
     decline = {}
     for th in (DECLINE_M, HIGH_DECLINE_M):
-        flags = df["dl_chg"] <= -th
+        flags = df["xgb_chg"] <= -th
         hits = df["actual_change"] <= -th
         tp = int((flags & hits).sum())
         decline[f"{th:.1f}"] = {
@@ -380,8 +364,8 @@ def summarise(df: pd.DataFrame, counts: list[dict], latest: str,
         "stations": int(df["station"].nunique()),
         "per_origin": per_origin, "pooled": pooled,
         "improvements": improvements,
-        "pooled_improvement": [pooled_impr, pooled_impr_dl],
-        "decline_dl": decline,
+        "pooled_improvement": [pooled_impr],
+        "decline_xgb": decline,
         "actual_median_change": {
             "pooled": float(df["actual_change"].median()),
             **{o: float(g["actual_change"].median())
@@ -391,11 +375,11 @@ def summarise(df: pd.DataFrame, counts: list[dict], latest: str,
             "origin": latest, "n": int(len(latest_df)),
             "models": {m: metric_row(latest_df, latest, m) for m in MODELS},
             "actual_median_change": float(latest_df["actual_change"].median()),
-            "decline_dl": {
+            "decline_xgb": {
                 f"{th:.1f}": {
-                    "flagged": int((latest_df["dl_chg"] <= -th).sum()),
+                    "flagged": int((latest_df["xgb_chg"] <= -th).sum()),
                     "actual": int((latest_df["actual_change"] <= -th).sum()),
-                    "tp": int(((latest_df["dl_chg"] <= -th)
+                    "tp": int(((latest_df["xgb_chg"] <= -th)
                                & (latest_df["actual_change"] <= -th)).sum()),
                 } for th in (DECLINE_M, HIGH_DECLINE_M)
             },
@@ -409,7 +393,7 @@ def write_outputs(df: pd.DataFrame, out: dict, latest: str) -> None:
     OUTDIR.mkdir(parents=True, exist_ok=True)
     keep = ["origin", "station", "district", "anchor_time", "anchor",
             "anchor_lag_days", "n_obs_7d", "target_time", "actual_time", "actual",
-            "actual_change", "persist", "xgb", "dl", "persist_chg", "xgb_chg", "dl_chg"]
+            "actual_change", "persist", "xgb", "persist_chg", "xgb_chg"]
     df[keep].to_csv(OUTDIR / "rows.csv", index=False)
 
     summ = pd.DataFrame(out["per_origin"] + out["pooled"])
@@ -471,7 +455,7 @@ def write_outputs(df: pd.DataFrame, out: dict, latest: str) -> None:
 
     md.append("\n## DL decline flags\n")
     rows = []
-    for th, d in out["decline_dl"].items():
+    for th, d in out["decline_xgb"].items():
         rows.append([th, d["flagged"], d["actual"], d["tp"],
                      "n/a" if d["precision"] is None else f"{d['precision']:.3f}",
                      "n/a" if d["recall"] is None else f"{d['recall']:.3f}"])
@@ -479,7 +463,7 @@ def write_outputs(df: pd.DataFrame, out: dict, latest: str) -> None:
                         "precision", "recall"], rows))
     md.append("\nAt the latest origin:")
     rows = []
-    for th, d in lt["decline_dl"].items():
+    for th, d in lt["decline_xgb"].items():
         prec = "n/a" if not d["flagged"] else f"{d['tp'] / d['flagged']:.3f}"
         rec = "n/a" if not d["actual"] else f"{d['tp'] / d['actual']:.3f}"
         rows.append([th, d["flagged"], d["actual"], d["tp"], prec, rec])
